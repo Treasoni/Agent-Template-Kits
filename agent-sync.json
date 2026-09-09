@@ -1,0 +1,106 @@
+{
+  "version": 2,
+  "targets": [
+    "codex",
+    "claude"
+  ],
+  "assets": [
+    {
+      "id": "skill:digest",
+      "scope": "skills",
+      "source": "skills/digest",
+      "destination": "digest",
+      "mode": "copy"
+    },
+    {
+      "id": "skill:maintain-learnings",
+      "scope": "skills",
+      "source": "skills/maintain-learnings",
+      "destination": "maintain-learnings",
+      "mode": "copy"
+    },
+    {
+      "id": "skill:manifest-platform",
+      "scope": "skills",
+      "source": "skills/manifest-platform",
+      "destination": "manifest-platform",
+      "mode": "copy"
+    },
+    {
+      "id": "skill:multi-agent-sync",
+      "scope": "skills",
+      "source": "skills/multi-agent-sync",
+      "destination": "multi-agent-sync",
+      "mode": "copy"
+    },
+    {
+      "id": "skill:prompt-cache-optimizer",
+      "scope": "skills",
+      "source": "skills/prompt-cache-optimizer",
+      "destination": "prompt-cache-optimizer",
+      "mode": "copy"
+    },
+    {
+      "id": "skill:security-secret-audit",
+      "scope": "skills",
+      "source": "skills/security-secret-audit",
+      "destination": "security-secret-audit",
+      "mode": "copy"
+    },
+    {
+      "id": "skill:sync-skill-registry",
+      "scope": "skills",
+      "source": "skills/sync-skill-registry",
+      "destination": "sync-skill-registry",
+      "mode": "copy"
+    },
+    {
+      "id": "skill:workflow-todo-state",
+      "scope": "skills",
+      "source": "skills/workflow-todo-state",
+      "destination": "workflow-todo-state",
+      "mode": "copy"
+    },
+    {
+      "id": "shared-rules",
+      "scope": "rules",
+      "source": "templates/agent-shared/rules/shared-assets.md",
+      "destination": "shared-assets.md",
+      "mode": "template"
+    },
+    {
+      "id": "shared-instructions",
+      "scope": "rules",
+      "source": "templates/agent-shared/instructions.md",
+      "mode": "block"
+    },
+    {
+      "id": "shared-workflow",
+      "scope": "workflows",
+      "source": "templates/agent-shared/workflows/shared-assets",
+      "destination": "shared-assets",
+      "mode": "template"
+    },
+    {
+      "id": "learning-audit",
+      "scope": "scripts",
+      "source": "templates/self-learning/skills/maintain-learnings/scripts/audit_learnings.py",
+      "destination": "audit_learnings.py",
+      "mode": "copy"
+    },
+    {
+      "id": "learning-hook",
+      "scope": "hooks",
+      "source": "templates/self-learning/hooks/read_learnings.py",
+      "destination": "read_learnings.py",
+      "mode": "copy",
+      "event": "SessionStart"
+    },
+    {
+      "id": "shared-mcp",
+      "scope": "mcp",
+      "source": "templates/agent-shared/mcp-servers.json",
+      "mode": "mcp"
+    }
+  ]
+}

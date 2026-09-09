@@ -13,7 +13,7 @@ import tempfile
 import urllib.error
 import urllib.request
 import zipfile
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 from typing import Iterable
 
@@ -26,8 +26,12 @@ if str(SCRIPT_DIR) not in sys.path:
 from profile_contract import ProfileContract, load_profiles  # noqa: E402
 
 
-STATE_VERSION = 1
-STATE_PATH = Path(".agent-runtime/skills-state.json")
+ENGINE_DIR = DEFAULT_SOURCE_ROOT / "skills/multi-agent-sync/scripts"
+if str(ENGINE_DIR) not in sys.path:
+    sys.path.insert(0, str(ENGINE_DIR))
+from sync_agents import load_manifest, file_units  # noqa: E402
+from sync_engine import plan_sync  # noqa: E402
+
 LOCK_PATH = Path("skills-lock.json")
 IGNORED_NAMES = {".DS_Store"}
 
@@ -204,88 +208,6 @@ def external_skills(
     return results
 
 
-def snapshot(directory: Path, *, include_openai_yaml: bool) -> dict[str, str]:
-    if not directory.is_dir() or directory.is_symlink():
-        return {}
-    return {
-        relative.as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-        for relative, path in skill_files(directory, include_openai_yaml=include_openai_yaml).items()
-    }
-
-
-def source_snapshot(source: SkillSource, *, include_openai_yaml: bool) -> dict[str, str]:
-    return snapshot(source.path, include_openai_yaml=include_openai_yaml)
-
-
-def remove_managed_skill(path: Path) -> None:
-    if path.is_symlink() or path.is_file():
-        path.unlink()
-    elif path.is_dir():
-        shutil.rmtree(path)
-
-
-def copy_skill(source: SkillSource, target: Path, *, include_openai_yaml: bool) -> None:
-    remove_managed_skill(target)
-    target.mkdir(parents=True, exist_ok=True)
-    for relative, source_path in skill_files(source.path, include_openai_yaml=include_openai_yaml).items():
-        target_path = target / relative
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source_path, target_path)
-
-
-def load_state(target_root: Path) -> dict[str, object]:
-    path = target_root / STATE_PATH
-    if not path.is_file():
-        return {"version": STATE_VERSION, "profiles": {}}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as error:
-        raise ValueError(f"invalid runtime skill state {path}: {error}") from error
-    if not isinstance(data, dict) or data.get("version") != STATE_VERSION or not isinstance(data.get("profiles"), dict):
-        raise ValueError(f"invalid runtime skill state {path}")
-    return data
-
-
-def write_state(target_root: Path, state: dict[str, object]) -> None:
-    path = target_root / STATE_PATH
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as handle:
-        json.dump(state, handle, ensure_ascii=False, indent=2, sort_keys=True)
-        handle.write("\n")
-        temporary = Path(handle.name)
-    temporary.replace(path)
-
-
-def sync_profile(
-    target_root: Path,
-    profile: ProfileContract,
-    sources: dict[str, SkillSource],
-    previous_managed: set[str],
-    *,
-    apply: bool,
-) -> list[str]:
-    findings: list[str] = []
-    skills_root = target_root / profile.skills_dir
-    desired = set(sources)
-    for name in sorted(previous_managed - desired):
-        target = skills_root / name
-        if target.exists() or target.is_symlink():
-            findings.append(f"stale managed skill: {profile.name}:{name}")
-            if apply:
-                remove_managed_skill(target)
-    for name, source in sorted(sources.items()):
-        target = skills_root / name
-        expected = source_snapshot(source, include_openai_yaml=profile.include_openai_yaml)
-        actual = snapshot(target, include_openai_yaml=profile.include_openai_yaml)
-        if expected == actual and target.is_dir() and not target.is_symlink():
-            continue
-        action = "updated" if target.exists() or target.is_symlink() else "created"
-        findings.append(f"{action}: {profile.name}:{name}")
-        if apply:
-            copy_skill(source, target, include_openai_yaml=profile.include_openai_yaml)
-    return findings
-
-
 def selected_profiles(
     source_root: Path,
     names: Iterable[str],
@@ -304,6 +226,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     action.add_argument("--apply", action="store_true", help="generate or refresh managed runtime skills")
     action.add_argument("--check", action="store_true", help="check generated runtime skills without writing")
     action.add_argument("--validate", action="store_true", help="validate canonical and external source contracts only")
+    parser.add_argument("--prune", action="store_true", help="remove only unchanged previously managed files")
     parser.add_argument("--source-root", type=Path, default=DEFAULT_SOURCE_ROOT, help="template source repository")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="runtime target project")
     parser.add_argument("--profile", action="append", help="runtime profile to generate; defaults to codex and claude")
@@ -318,7 +241,20 @@ def main(argv: Iterable[str] | None = None) -> int:
     target_root = args.root.resolve()
     cache_root = (args.cache_dir or (target_root / ".agent-runtime/cache")).resolve()
     try:
-        sources = canonical_skills(source_root)
+        all_sources = canonical_skills(source_root)
+        manifest = load_manifest(source_root)
+        declared = [a for a in manifest['assets'] if a['scope'] == 'skills']
+        sources = {}
+        by_name = {}
+        for asset in declared:
+            directory = source_root / asset['source']
+            name = directory.name
+            if name not in all_sources or all_sources[name].path != directory:
+                raise ValueError(f"skill declaration is not a canonical package: {asset['source']}")
+            if asset['id'] != f"skill:{name}" or asset['destination'] != name:
+                raise ValueError("skill declarations require id skill:<name> and destination <name>")
+            sources[name] = all_sources[name]
+            by_name[name] = asset
         load_lock(source_root)
         if args.with_external:
             external = external_skills(source_root, cache_root, offline=args.offline)
@@ -334,17 +270,29 @@ def main(argv: Iterable[str] | None = None) -> int:
             )
             return 0
 
-        state = load_state(target_root)
-        profile_state = state["profiles"]
-        findings: list[str] = []
+        units = []
         for profile in profiles:
-            raw_previous = profile_state.get(profile.name, {})
-            previous = set(raw_previous.get("managed_skills", [])) if isinstance(raw_previous, dict) else set()
-            findings.extend(sync_profile(target_root, profile, sources, previous, apply=args.apply))
-            if args.apply:
-                profile_state[profile.name] = {"managed_skills": sorted(sources)}
+            for name, source in sources.items():
+                asset = by_name.get(name)
+                if asset and profile.name not in asset.get('targets', manifest['targets']):
+                    continue
+                units.extend(file_units(
+                    (source.path if asset is None else source_root), source.path, (Path(profile.skills_dir) / name).as_posix(),
+                    owner=asset['id'] if asset else f"external-skill:{name}",
+                    scope='skills', profile=asdict(profile),
+                ))
+        for unit in units:
+            if unit.owner.startswith('external-skill:'):
+                unit.scope = 'external-skills'
+        plan = plan_sync(target_root, units, scopes={'skills', 'external-skills'} if args.with_external else {'skills'},
+                         targets={p.name for p in profiles}, prune=args.prune)
         if args.apply:
-            write_state(target_root, state)
+            plan.execute()
+        findings = plan.findings
+        if plan.conflicts:
+            for conflict in plan.conflicts:
+                print(f"[CONFLICT] {conflict}", file=sys.stderr)
+            return 2
     except (OSError, ValueError, urllib.error.URLError, zipfile.BadZipFile) as error:
         print(f"[ERROR] {error}", file=sys.stderr)
         return 2
@@ -356,7 +304,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         print(f"[DRIFT] {finding}")
     if args.apply:
         print("[OK] runtime skill adapters refreshed")
-        return 0
+        return 1 if plan.pending else 0
     return 1
 
 

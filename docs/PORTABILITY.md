@@ -4,48 +4,52 @@
 
 ## Cross-Agent Synchronization
 
-`skills/multi-agent-sync/` 是可分发的 canonical package；本仓库的
-`.agents/skills/` 与 `.claude/skills/` 是由 `scripts/sync-runtime-skills.py`
-生成且 gitignored 的 runtime adapters。跨 profile
-同步时，先读取 `.agent-sync/agents/*.yaml` 确认每个 scope 的规范来源，再按
-`--check`、`--apply`、全量 `--check` 的顺序执行。同步完成后运行
-`bootstrap.py --apply` 和 `bootstrap.py --check`，最后使用
-`validate_portability.py` 检查交付目标平台。
+`skills/multi-agent-sync/` 是可单独复制的分发包。共享源在 `skills/` 和
+`templates/`，可提交的 `agent-sync.json` 决定要生成哪些资产。平台路径来自
+公共 `profiles/*.yaml`；`.agents/skills/`、`.claude/skills/` 等运行目录不再作为
+默认来源。未列入清单的文件不会自动共享。
 
-安装到目标项目后，multi-agent-sync 默认以 Codex profile 作为共享配置来源，
-也可用 `canonical_scopes` 改写单个 scope 的所有者。这个目标项目运行时合同
-不改变本模板仓库以 `skills/` 为产品 source 的 ownership。使用 `--from` 时
-必须同时显式提供至少一个 `--scope`。
-
-不同操作系统使用各自的原生 Python 3 启动方式：
-
-| 系统 | 启动命令 |
-| --- | --- |
-| Windows | `py -3 <script> <arguments>` |
-| macOS | `python3 <script> <arguments>` |
-| Linux | `python3 <script> <arguments>` |
-
-安装后的 `.agent-sync/` 包含同步器、profile 和 hook 模板。本模板仓库把整个
-`.agent-sync/` 视为本机生成内容；目标项目至少应忽略 host-local settings 和
-`.agent-sync/local/`。fresh clone 上先生成 skill runtime，再按需安装 sync runtime：
+两种入口复用同一个受管生成引擎：仓库的 `scripts/sync-runtime-skills.py`
+保留锁定第三方技能的解析能力；安装后的 `.agent-sync/sync_agents.py` 覆盖
+skills、rules、scripts、workflows、hooks 与 MCP。共享文件默认原样复制；显式
+模板只展开占位符，不替换普通文档或代码中的平台路径。
 
 ```bash
-python3 scripts/sync-runtime-skills.py --apply
-python3 skills/multi-agent-sync/scripts/install.py . --dry-run
-python3 skills/multi-agent-sync/scripts/install.py . --apply
-python3 .agent-sync/bootstrap.py --root . --apply
-python3 .agent-sync/bootstrap.py --root . --check
+# 公共 profile 有变化时，刷新技能的离线安装快照
+python3 scripts/sync-agent-profile-bundle.py --apply
+python3 scripts/sync-agent-profile-bundle.py --check
+
+# 安装工具；默认仅创建缺失的 profiles 和空共享清单
+python3 skills/multi-agent-sync/scripts/install.py "$TARGET" --dry-run
+python3 skills/multi-agent-sync/scripts/install.py "$TARGET" --apply
+
+# 整理并声明共享源后，预览再应用指定范围
+python3 "$TARGET/.agent-sync/sync_agents.py" --root "$TARGET" --check --scope skills
+python3 "$TARGET/.agent-sync/sync_agents.py" --root "$TARGET" --apply --scope skills
+python3 "$TARGET/.agent-sync/sync_agents.py" --root "$TARGET" --check
 ```
 
-Windows 对应命令将每个 `python3` 替换为 `py -3`。完整同步步骤、`--from`
-的范围限制和跨平台 rationalization 见
-`skills/multi-agent-sync/SKILL.md`。
+仅涉及 hooks 时，先同步脚本，再运行 `bootstrap.py --check`、`--apply` 和
+`--check`。入口文件只维护带标记的区块，hooks/MCP 按条目合并。JSON/TOML
+修改可能统一格式并移除 TOML 注释，但保留未受管配置值；无变化时不改写文件。
 
-同步器会在写入前验证所有 profile 路径：路径必须非空、相对项目根目录并
-使用 POSIX `/`，不得使用绝对路径、`..` 或反斜杠。任何请求 scope 的规范
-源目录缺失都会直接报错。portability validator 仅把 `.md`、`.py`、
-`.json`、`.yaml`、`.yml`、`.toml`、`.sh` 和 `.txt` 当作 UTF-8 文本；
-PNG 等二进制 skill 资源按原样忽略。
+未受管的同名内容只有完全一致时才能接管；不同内容或被手工修改的受管内容会
+阻止本次所有写入。删除源默认只报告待清理项；显式 `--prune` 才会清理未修改的
+历史受管输出。未知文件及包含它们的目录保留。
+
+`.agent-sync/local/` 保存文件/区块/配置条目的指纹和最新事务备份，需保持
+gitignored。共享清单、公共 profiles、源模板必须提交；本机 hook settings
+不能提交。异常写入尝试回滚，进程中断可使用 `sync_agents.py --recover` 恢复，
+但恢复不会覆盖中断后产生的人工改动。
+
+旧项目使用 `--migrate` 查看旧 profiles 的来源和差异；`canonical_scopes` 和
+`--from` 仅用于迁移诊断，不能把运行目录提升为写入来源。旧项目中的额外功能
+留在原处，有分歧的内容需先整理。详见 [迁移与恢复](../skills/multi-agent-sync/references/migration.md)。
+
+Windows 使用 `py -3`，macOS/Linux 使用 Python 3.10+ 的 `python3`。
+安装及同步无需联网；兼容 Python 3.10 的 TOML 库已附许可证随技能分发。
+路径必须为项目内 POSIX 相对路径，不允许符号链接。可移植性检查读取清单中的
+源文件；生成文件的格式测试不能替代真实 agent 的加载、技能发现与 hook 触发测试。
 
 ## Agent Profile Model
 

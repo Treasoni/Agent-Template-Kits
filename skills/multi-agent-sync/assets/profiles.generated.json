@@ -1,0 +1,8 @@
+{
+  "generated_from": "profiles/*.yaml",
+  "profiles": {
+    "codex": "name: codex\ndescription: Built-in profile for Codex-style projects.\nagent_dir: .codex\nskills_dir: .agents/skills\nrules_dir: .codex/rules\nscripts_dir: .codex/scripts\nhooks_dir: .codex/hooks\nentry_file: AGENTS.md\nhook_config: .codex/hooks.json\nhook_template: codex-hooks.json.template\ninclude_openai_yaml: true\nenv_template: codex\nskill_registry: .codex/rules/common/skill-invocation.md\nprompt_cache_rule: .codex/rules/common/prompt-cache.md\n",
+    "claude": "name: claude\ndescription: Built-in profile for Claude Code-style projects.\nagent_dir: .claude\nskills_dir: .claude/skills\nrules_dir: .claude/rules\nscripts_dir: .claude/scripts\nhooks_dir: .claude/hooks\nentry_file: CLAUDE.md\nhook_config: .claude/settings.json\nhook_template: claude-settings.json.template\ninclude_openai_yaml: false\nenv_template: claude\nskill_registry: .claude/rules/common/skill-invocation.md\nprompt_cache_rule: .claude/rules/common/prompt-cache.md\n",
+    "codebuddy": "name: codebuddy\ndescription: Built-in profile for Tencent Cloud CodeBuddy Code projects.\nagent_dir: .codebuddy\nskills_dir: .codebuddy/skills\nrules_dir: .codebuddy/rules\nscripts_dir: .codebuddy/scripts\nhooks_dir: .codebuddy/hooks\nentry_file: CODEBUDDY.md\nhook_config: .codebuddy/settings.json\nhook_template: codebuddy-hooks.json.template\ninclude_openai_yaml: false\nenv_template: codex\nskill_registry: .codebuddy/rules/common/skill-invocation.md\nprompt_cache_rule: .codebuddy/rules/common/prompt-cache.md\n"
+  }
+}

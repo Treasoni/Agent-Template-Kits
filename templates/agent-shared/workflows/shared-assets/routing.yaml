@@ -1,0 +1,6 @@
+workflow_id: shared-assets
+required: false
+when_to_use: "Review and generate declared shared agent assets"
+triggers: "同步共享资产; 检查同步冲突; shared asset synchronization"
+excludes: "platform-only edits; read-only explanation"
+state_file_pattern: "workspace/workflow-runs/shared-assets-{task}.workflow.md"

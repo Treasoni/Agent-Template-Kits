@@ -568,6 +568,11 @@ class RefactorRegressionTests(unittest.TestCase):
                 json.dumps({"version": 2, "sources": {}, "skills": {}}) + "\n",
                 encoding="utf-8",
             )
+            (source / "agent-sync.json").write_text(json.dumps({
+                "version": 2, "targets": ["codex", "claude"],
+                "assets": [{"id": f"skill:{name}", "scope": "skills", "source": f"skills/{name}",
+                            "destination": name, "mode": "copy"} for name in ("alpha", "beta")],
+            }))
             command = (
                 RUN_PYTHON,
                 "scripts/sync-runtime-skills.py",
@@ -591,15 +596,20 @@ class RefactorRegressionTests(unittest.TestCase):
             stale_file.write_text("stale\n", encoding="utf-8")
 
             drift = run(*command, "--check", check=False)
-            self.assertEqual(drift.returncode, 1)
-            self.assertIn("updated: codex:alpha", drift.stdout)
+            self.assertEqual(drift.returncode, 0)
             run(*command, "--apply")
-            self.assertFalse(stale_file.exists())
+            self.assertTrue(stale_file.exists())
 
             shutil.rmtree(source / "skills/beta")
-            run(*command, "--apply")
-            self.assertFalse((target / ".agents/skills/beta").exists())
-            self.assertFalse((target / ".claude/skills/beta").exists())
+            manifest = json.loads((source / "agent-sync.json").read_text())
+            manifest["assets"] = [a for a in manifest["assets"] if a["id"] != "skill:beta"]
+            (source / "agent-sync.json").write_text(json.dumps(manifest))
+            pending = run(*command, "--apply", check=False)
+            self.assertEqual(pending.returncode, 1)
+            self.assertTrue((target / ".agents/skills/beta/SKILL.md").exists())
+            run(*command, "--apply", "--prune")
+            self.assertFalse((target / ".agents/skills/beta/SKILL.md").exists())
+            self.assertFalse((target / ".claude/skills/beta/SKILL.md").exists())
             self.assertTrue(manual.is_file())
 
     def test_agent_runtime_workflow_installer_uses_all_profile_contracts(self) -> None:
@@ -655,7 +665,11 @@ class RefactorRegressionTests(unittest.TestCase):
             self.assertIn("manifest-platform", state["components"])
             self.assertIn("multi-agent-sync", state["components"])
             drift = run(RUN_PYTHON, str(runtime), "--root", str(target), "--check", "--scope", "skills", check=False)
-            self.assertNotEqual(drift.returncode, 0)
+            # Installation seeds an empty manifest; runtime files are not promoted to source.
+            self.assertEqual(drift.returncode, 0, drift.stderr)
+            manifest = json.loads((target / "agent-sync.json").read_text())
+            self.assertEqual(manifest["assets"], [])
+            self.assertTrue((target / "profiles/codex.yaml").exists())
             run(RUN_PYTHON, str(runtime), "--root", str(target), "--apply", "--scope", "skills")
             run(RUN_PYTHON, str(runtime), "--root", str(target), "--check", "--scope", "skills")
 

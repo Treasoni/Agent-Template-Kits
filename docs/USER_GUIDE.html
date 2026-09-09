@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="source-sha256" content="18896faca15a6e53632fc136fb5628bf8936d479e8970335a4e3de19ed25624b">
+<meta name="source-sha256" content="613843a66dadd6812b1157aee8685008fd990189cca58a0a3d7eb1648170338e">
 <title>Agent Template Kits — 功能与使用文档</title>
 <style>:root{color-scheme:dark;--bg:#0d1117;--panel:#161b22;--border:#30363d;--text:#c9d1d9;--bright:#f0f6fc;--dim:#8b949e;--accent:#58a6ff;--code:#010409}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif}
@@ -258,33 +258,25 @@ python3 skills/sync-skill-registry/scripts/sync_skill_registry.py \
 </tbody></table>
 <p>项目审查覆盖禁用 TLS 校验、shell 命令执行、宽松 CORS、全局可写权限、敏感数据日志、被追踪的凭证文件和缺少本地凭证忽略规则。报告只显示位置和规则名。<code>--fix</code> 仅添加幂等 <code>.gitignore</code> 块，不会删除凭证、轮换密钥、改写历史、暂存、提交或推送。</p>
 <h3 id="7-7-多-agent-同步">7.7 多 Agent 同步</h3>
-<p><code>multi-agent-sync</code> 是跨 profile 共享配置的唯一同步器。显式安装 runtime 后，先预览漂移，再只应用受影响 scope：</p>
-<pre><code class="language-bash"># 1. 安装 multi-agent-sync runtime
-python3 scripts/install.py \
-  --target &quot;$TARGET&quot; \
-  --profile codex \
-  --components multi-agent-sync \
-  --apply --yes
+<p><code>multi-agent-sync</code> 从独立共享源生成两端能力。<code>agent-sync.json</code> 声明要共享的 资产；<code>skills/</code> 和 <code>templates/</code> 保存源文件，公共 <code>profiles/</code> 决定输出路径。 两端运行目录中的独立功能不会自动发布。仓库运行时技能入口复用同一个引擎。</p>
+<pre><code class="language-bash"># 安装工具，保留已有清单和 profile；新清单默认不包含资产
+python3 skills/multi-agent-sync/scripts/install.py &quot;$TARGET&quot; --dry-run
+python3 skills/multi-agent-sync/scripts/install.py &quot;$TARGET&quot; --apply
 
-# 2. 预览同步漂移
+# 将已审阅的共享源加入 agent-sync.json 后，先检查再应用
 python3 &quot;$TARGET/.agent-sync/sync_agents.py&quot; --root &quot;$TARGET&quot; --check --scope skills
-
-# 3. 应用同步
 python3 &quot;$TARGET/.agent-sync/sync_agents.py&quot; --root &quot;$TARGET&quot; --apply --scope skills
+python3 &quot;$TARGET/.agent-sync/sync_agents.py&quot; --root &quot;$TARGET&quot; --check
 
-# 4. 生成本机 hook 配置（hooks.json / settings.json）
-cd &quot;$TARGET&quot;
-python3 .agent-sync/scripts/bootstrap.py --apply
-python3 .agent-sync/scripts/bootstrap.py --check</code></pre>
-<p><strong>支持 6 种同步范围：</strong> <code>skills</code>、<code>rules</code>、<code>hooks</code>、<code>scripts</code>、<code>workflows</code>、<code>mcp</code></p>
-<p><strong>bootstrap.py 说明：</strong></p>
-<ul><li>根据当前主机的 Python 解释器路径生成各 Agent 的 <code>hooks.json</code> 或 <code>settings.json</code></li><li>这些文件已在 <code>.gitignore</code> 中，不会提交到版本控制</li><li>在另一台机器克隆后需重新执行 <code>bootstrap.py --apply</code></li><li>bootstrap 只替换受管的 Python hook 命令，保留无关设置</li></ul>
-<p><strong>跨平台验证：</strong></p>
-<pre><code class="language-bash"># 验证交付目标操作系统的可移植性
-python3 skills/multi-agent-sync/scripts/validate_portability.py --root &quot;$TARGET&quot; --platform macos
-python3 skills/multi-agent-sync/scripts/validate_portability.py --root &quot;$TARGET&quot; --platform windows
-python3 skills/multi-agent-sync/scripts/validate_portability.py --root &quot;$TARGET&quot; --platform linux</code></pre>
-<blockquote><p><strong>Windows PowerShell 等价命令</strong>：将 <code>python3</code> 替换为 <code>py -3</code>，路径使用 Windows 格式。</p></blockquote>
+# 仅涉及 hooks 时，先同步脚本，再生成和检查本机配置
+python3 &quot;$TARGET/.agent-sync/sync_agents.py&quot; --root &quot;$TARGET&quot; --apply --scope hooks
+python3 &quot;$TARGET/.agent-sync/bootstrap.py&quot; --root &quot;$TARGET&quot; --check
+python3 &quot;$TARGET/.agent-sync/bootstrap.py&quot; --root &quot;$TARGET&quot; --apply
+python3 &quot;$TARGET/.agent-sync/bootstrap.py&quot; --root &quot;$TARGET&quot; --check</code></pre>
+<p>支持 <code>skills</code>、<code>rules</code>、<code>hooks</code>、<code>scripts</code>、<code>workflows</code>、<code>mcp</code> 六类范围； <code>--scope</code> 和 <code>--target</code> 可重复指定。普通文件原样复制，显式模板只展开占位符； 入口文件仅更新共享区块，hooks/MCP 按条目维护归属。JSON/TOML 修改保留未受管 配置值，但可能统一排版并移除 TOML 注释。</p>
+<p>同名不同内容、人工修改或配置错误会阻止本次全部写入。源删除默认只报告； 先预览 <code>--check --prune</code>，再使用 <code>--apply --prune</code> 清理未被修改的历史受管项。 额外文件保留。退出码：<code>0</code> 一致或已应用，<code>1</code> 漂移或待清理，<code>2</code> 冲突或错误。</p>
+<p>旧项目先执行 <code>--migrate</code> 查看差异；<code>--from</code> 只允许与迁移诊断一起使用。 中断恢复使用 <code>--recover</code>。<code>.agent-sync/local/</code> 及本机 settings 必须忽略， 共享清单、源模板和公共 profiles 必须提交。详见 <a href="../skills/multi-agent-sync/references/migration.md">迁移说明</a>。</p>
+<p>可移植性检查使用 <code>validate_portability.py --root &quot;$TARGET&quot; --platform macos</code>， 目标可改为 <code>windows</code> 或 <code>linux</code>。Windows 将 <code>python3</code> 替换为 <code>py -3</code>。 工具要求 Python 3.10+；真实 agent 的技能发现、规则加载和 hook 事件仍需单独验证。</p>
 <h3 id="7-8-manifest-platform">7.8 Manifest Platform</h3>
 <p>为 workflow、skill、hook 和 subagent 建立可验证的注册表与权限合同：</p>
 <pre><code class="language-bash"># 1. 安装 manifest-platform

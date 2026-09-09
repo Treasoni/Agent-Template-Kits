@@ -26,21 +26,36 @@ jobs:
         run: |
           $project = Join-Path $env:RUNNER_TEMP "agent-sync-validation"
           New-Item -ItemType Directory -Force -Path $project | Out-Null
-          python skills/multi-agent-sync/scripts/install.py $project --apply
+          python skills/multi-agent-sync/scripts/install.py $project --apply --target codex --target claude --target codebuddy
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $fixtures = @{
-            ".agents/skills/fixture/SKILL.md" = "# Fixture skill`n"
-            ".codex/rules/shared.md" = "# Shared rule`n"
-            ".codex/hooks/read_learnings.py" = "print('hook-ok')`n"
-            ".codex/scripts/shared.py" = "print('script-ok')`n"
-            ".codex/workflows/fixture/workflow.md" = "# Fixture workflow`n"
-            "AGENTS.md" = "# Shared instructions`n"
+            "skills/fixture/SKILL.md" = "# Fixture skill`n"
+            "templates/fixture/shared.md" = "# Shared rule`n"
+            "templates/fixture/read_learnings.py" = "print('hook-ok')`n"
+            "templates/fixture/shared.py" = "print('script-ok')`n"
+            "templates/fixture/workflow.md" = "# Fixture workflow`n"
+            "templates/fixture/instructions.md" = "# Shared instructions`n"
+            "templates/fixture/mcp.json" = '{"mcpServers":{}}'
           }
           foreach ($fixture in $fixtures.GetEnumerator()) {
             $path = Join-Path $project $fixture.Key
             New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
             [System.IO.File]::WriteAllText($path, $fixture.Value)
           }
+          $manifest = @{
+            version = 2
+            targets = @("codex", "claude", "codebuddy")
+            assets = @(
+              @{id="skill:fixture";scope="skills";source="skills/fixture";destination="fixture";mode="copy"},
+              @{id="rules";scope="rules";source="templates/fixture/shared.md";destination="shared.md";mode="copy"},
+              @{id="instructions";scope="rules";source="templates/fixture/instructions.md";mode="block"},
+              @{id="hook";scope="hooks";source="templates/fixture/read_learnings.py";destination="read_learnings.py";mode="copy";event="SessionStart"},
+              @{id="script";scope="scripts";source="templates/fixture/shared.py";destination="shared.py";mode="copy"},
+              @{id="workflow";scope="workflows";source="templates/fixture/workflow.md";destination="fixture/workflow.md";mode="copy"},
+              @{id="mcp";scope="mcp";source="templates/fixture/mcp.json";mode="mcp"}
+            )
+          }
+          [System.IO.File]::WriteAllText((Join-Path $project "agent-sync.json"), ($manifest | ConvertTo-Json -Depth 8))
           $sync = Join-Path $project ".agent-sync/sync_agents.py"
           $bootstrap = Join-Path $project ".agent-sync/bootstrap.py"
           $validator = Join-Path $project ".agent-sync/validate_portability.py"
@@ -53,7 +68,7 @@ jobs:
           python $bootstrap --root $project --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $targetPlatform = "${{ runner.os }}".ToLowerInvariant()
-          python $validator --root . --platform $targetPlatform
+          python $validator --root $project --platform $targetPlatform
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install validation dependency (Linux)
         if: runner.os == 'Linux'

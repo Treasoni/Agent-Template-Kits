@@ -58,6 +58,10 @@ log "python syntax"
   scripts/validate-profiles.py \
   skills/multi-agent-sync/scripts/install.py \
   skills/multi-agent-sync/scripts/sync_agents.py \
+  skills/multi-agent-sync/scripts/sync_engine.py \
+  skills/multi-agent-sync/scripts/sync_formats.py \
+  skills/multi-agent-sync/scripts/sync_profiles.py \
+  scripts/sync-agent-profile-bundle.py \
   skills/multi-agent-sync/scripts/bootstrap.py \
   skills/multi-agent-sync/scripts/validate_portability.py \
   .codex/platform/manifest-registry.py
@@ -133,6 +137,9 @@ test -f "$TMP_DIR/.agent/skills/sync-skill-registry/SKILL.md"
 
 log "learning hook"
 "$PYTHON_BIN" "$TMP_DIR/.agent/hooks/read_learnings.py" --project-root "$TMP_DIR" >/dev/null
+
+log "portable profile bundle"
+"$PYTHON_BIN" scripts/sync-agent-profile-bundle.py --check
 
 log "runtime skill sources"
 "$PYTHON_BIN" scripts/sync-runtime-skills.py --validate >/dev/null

@@ -354,6 +354,9 @@ def all_commands_for(
             str(target),
             "--apply",
         ]
+        for profile, _ in installations:
+            if profile.name in {"codex", "claude", "codebuddy"}:
+                command.extend(["--target", profile.name])
         if getattr(args, "force_multi_agent_sync", False):
             command.append("--force")
         commands.append(command)

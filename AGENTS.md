@@ -15,7 +15,8 @@ This repository is Agent Template Kits: a template source for installing agent e
 | `.agents/skills/` | Gitignored Codex runtime adapter generated from canonical and locked sources. |
 | `.codex/` | This repository's Codex rules, hooks, scripts, and workflows. |
 | `.claude/skills/` | Gitignored Claude Code runtime adapter. |
-| `.agent-sync/` | Optional gitignored multi-agent sync runtime. |
+| `agent-sync.json` | Explicit shared assets, source paths, targets, and render modes. |
+| `.agent-sync/` | Gitignored sync tools, ownership fingerprints, and recovery journal. |
 | `tests/` | Regression and quality guard tests. |
 | `docs/` | Portability docs, design plans, and user-facing documentation. |
 | `.learnings/` | Self-learning records and distilled rules. |
@@ -28,6 +29,7 @@ bash .codex/scripts/check-env-template.sh --strict
 bash .codex/scripts/sync-workflow-routing.sh --check
 skills/security-secret-audit/scripts/audit-secrets.sh --project --strict
 python3 scripts/validate-profiles.py
+python3 scripts/sync-agent-profile-bundle.py --check
 python3 scripts/check-docs.py
 python3 scripts/sync-runtime-skills.py --validate
 git diff --check
@@ -40,13 +42,13 @@ git diff --check
 1. Create a YAML file under `profiles/` based on the existing profile schema.
 2. Include `name`, `description`, `agent_dir`, `skills_dir`, `rules_dir`, `scripts_dir`, `hooks_dir`, `entry_file`, `hook_config`, `hook_template`, `include_openai_yaml`, `env_template`, `skill_registry`, and `prompt_cache_rule`.
 3. Update the profile tables in `README.md` and docs.
-4. Validate with `python3 scripts/validate-profiles.py`.
+4. Validate with `python3 scripts/validate-profiles.py`; if Codex/Claude/CodeBuddy layouts changed, refresh the offline bundle with `python3 scripts/sync-agent-profile-bundle.py --apply` and verify `--check`.
 
 ### Add a Skill
 
 1. Create `skills/<skill-name>/` as the canonical distributable source.
 2. Include `SKILL.md`; add `scripts/`, `references/`, `assets/`, and `agents/openai.yaml` only when useful.
-3. If the skill should be distributed across profiles, add it to the appropriate sync scope.
+3. For distribution, add an explicit `skills` asset to `agent-sync.json` with ID `skill:<skill-name>`, source `skills/<skill-name>`, destination `<skill-name>`, and mode `copy`.
 4. Run `python3 scripts/sync-runtime-skills.py --validate`; use `--apply` only to refresh ignored local runtime adapters.
 5. Update `README.md` and docs.
 
@@ -71,7 +73,7 @@ git diff --check
 
 - `.agents/skills/`, `.claude/skills/`, `.codebuddy/skills/`, `.agent-runtime/`, `.agent-sync/`, and host settings files are generated and gitignored.
 - After a fresh clone, run `python3 scripts/sync-runtime-skills.py --apply`; add `--with-external` only for locked third-party development skills.
-- Install `.agent-sync/` only when cross-profile config synchronization is needed, then run its `bootstrap.py --apply`.
+- Cross-profile generation reads `agent-sync.json` and public `profiles/`; never promote a runtime directory to a shared source. Preview before apply. Run bootstrap only after syncing declared hooks; use explicit `--prune` for unchanged retired outputs.
 - `scripts/install.py` previews by default; use `--apply` to write changes.
 - Skill registries preserve manually added external entries.
 - After workflow routing changes, run `.codex/scripts/sync-workflow-routing.sh --check`.
@@ -91,7 +93,7 @@ git diff --check
 ## Self-Learning
 
 - Before task work, apply `.learnings/RULES.md`, `.learnings/ERRORS.md`, and recent `.learnings/LEARNINGS.md`.
-- Codex loads the learning reminder through `.codex/hooks/read_learnings.py`. After a fresh clone, install `.agent-sync` and run its `bootstrap.py --apply` command to create the ignored `.codex/hooks.json` for the current host.
+- Codex loads the learning reminder through `.codex/hooks/read_learnings.py`. After a fresh clone, install `.agent-sync`, preview/apply its `sync_agents.py --scope hooks`, then preview/apply `bootstrap.py` to create host-local hook settings. Native agent trust is separate from generation.
 - Record real recurring mistakes or reusable lessons in `.learnings/`, but fix the source skill, template, hook, script, or project rule before archiving resolved records.
 - Shared skill sources live under `skills/`; local runtime adapters are generated with:
 

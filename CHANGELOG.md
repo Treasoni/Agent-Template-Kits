@@ -4,6 +4,11 @@
 
 ### 新增
 
+- `multi-agent-sync` v2 采用 `agent-sync.json` 独立共享清单、公共 profiles 与显式模板；覆盖技能、规则、脚本、工作流、hooks 和 MCP。
+- 同步与运行时技能生成复用逐文件/区块/配置条目的归属指纹，预检查全部冲突、原子写入、失败回滚及中断恢复；未知文件保留。
+- 新增 `--target`、显式 `--prune`、只读 `--migrate` 与 `--recover`；旧 `--from` 和 canonical profile 仅用于迁移诊断。安装器不自动将运行目录发布为源。
+- hooks 仅在受影响时 bootstrap；MCP 按 server 合并并适配环境变量引用。为离线 Python 3.10 支持附带 MIT 许可的 TOML 解析/生成库。
+
 - 新增 canonical skill 到本地 runtime 的生成器：支持 Codex、Claude profile，按状态清理受管旧文件，并保留手工添加的 runtime skill。
 - 新增外部 skill v2 锁文件合同，固定上游仓库、完整 commit、许可证和每个 skill 的内容哈希；外部下载默认可选并缓存于项目本地。
 - 新增共享 Profile 合同模块，以及由中文 Markdown 单源生成和校验 HTML 用户文档的工具。

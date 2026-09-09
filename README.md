@@ -13,7 +13,7 @@ skills/ + templates/ + profiles/ + docs source
                     └── scripts/sync-runtime-skills.py ──> 本机 Agent runtime
 ```
 
-- `skills/`、`templates/` 和 `profiles/` 是公共 canonical source。
+- `skills/`、`templates/` 和 `profiles/` 是公共 canonical source；`agent-sync.json` 明确声明共享资产、目标和生成方式。
 - `.agents/skills/`、`.claude/skills/`、`.codebuddy/skills/` 是 gitignored runtime adapters，克隆后生成。
 - `skills-lock.json` 中的第三方开发 skills 固定 upstream commit、许可证和内容哈希；它们不是公共 canonical packages。
 - runtime 不得反向成为 canonical source，也不得通过 tracked symlink 暴露为 `skills/*`。
@@ -68,6 +68,8 @@ python3 scripts/sync-runtime-skills.py --check
 python3 scripts/sync-runtime-skills.py --apply --with-external
 ```
 
+两个同步入口使用 `multi-agent-sync` 的同一个生成引擎和 `.agent-sync/local/state.json`。已有不同内容会报告冲突；额外文件始终保留。删除共享源后先预览 `--check --prune`，再用 `--apply --prune` 清理未修改的历史受管文件。旧 runtime 状态没有文件指纹，不能直接授权覆盖；迁移见 [说明](skills/multi-agent-sync/references/migration.md)。
+
 外部 source 缓存在 `.agent-runtime/cache/`。离线重建可使用 `--with-external --offline`；缓存缺失时会明确失败。
 
 ## 功能组件
@@ -80,7 +82,7 @@ python3 scripts/sync-runtime-skills.py --apply --with-external
 | `workflow` | 安装 recoverable workflow、routing 和 quality-gated 状态脚本 |
 | `registry` | 生成并维护 skill invocation registry |
 | `manifest-platform` | 安装 Agent 资产 manifest registry |
-| `multi-agent-sync` | 安装跨 profile 的共享配置 runtime |
+| `multi-agent-sync` | 从独立共享源安全生成跨 profile 配置，检测冲突并支持恢复 |
 
 安全审计是独立的 canonical skill：
 

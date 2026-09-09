@@ -436,45 +436,43 @@ AUDITOR="$PWD/skills/security-secret-audit/scripts/audit-secrets.sh"
 
 ### 7.7 多 Agent 同步
 
-`multi-agent-sync` 是跨 profile 共享配置的唯一同步器。显式安装 runtime 后，先预览漂移，再只应用受影响 scope：
+`multi-agent-sync` 从独立共享源生成两端能力。`agent-sync.json` 声明要共享的
+资产；`skills/` 和 `templates/` 保存源文件，公共 `profiles/` 决定输出路径。
+两端运行目录中的独立功能不会自动发布。仓库运行时技能入口复用同一个引擎。
 
 ```bash
-# 1. 安装 multi-agent-sync runtime
-python3 scripts/install.py \
-  --target "$TARGET" \
-  --profile codex \
-  --components multi-agent-sync \
-  --apply --yes
+# 安装工具，保留已有清单和 profile；新清单默认不包含资产
+python3 skills/multi-agent-sync/scripts/install.py "$TARGET" --dry-run
+python3 skills/multi-agent-sync/scripts/install.py "$TARGET" --apply
 
-# 2. 预览同步漂移
+# 将已审阅的共享源加入 agent-sync.json 后，先检查再应用
 python3 "$TARGET/.agent-sync/sync_agents.py" --root "$TARGET" --check --scope skills
-
-# 3. 应用同步
 python3 "$TARGET/.agent-sync/sync_agents.py" --root "$TARGET" --apply --scope skills
+python3 "$TARGET/.agent-sync/sync_agents.py" --root "$TARGET" --check
 
-# 4. 生成本机 hook 配置（hooks.json / settings.json）
-cd "$TARGET"
-python3 .agent-sync/scripts/bootstrap.py --apply
-python3 .agent-sync/scripts/bootstrap.py --check
+# 仅涉及 hooks 时，先同步脚本，再生成和检查本机配置
+python3 "$TARGET/.agent-sync/sync_agents.py" --root "$TARGET" --apply --scope hooks
+python3 "$TARGET/.agent-sync/bootstrap.py" --root "$TARGET" --check
+python3 "$TARGET/.agent-sync/bootstrap.py" --root "$TARGET" --apply
+python3 "$TARGET/.agent-sync/bootstrap.py" --root "$TARGET" --check
 ```
 
-**支持 6 种同步范围：** `skills`、`rules`、`hooks`、`scripts`、`workflows`、`mcp`
+支持 `skills`、`rules`、`hooks`、`scripts`、`workflows`、`mcp` 六类范围；
+`--scope` 和 `--target` 可重复指定。普通文件原样复制，显式模板只展开占位符；
+入口文件仅更新共享区块，hooks/MCP 按条目维护归属。JSON/TOML 修改保留未受管
+配置值，但可能统一排版并移除 TOML 注释。
 
-**bootstrap.py 说明：**
-- 根据当前主机的 Python 解释器路径生成各 Agent 的 `hooks.json` 或 `settings.json`
-- 这些文件已在 `.gitignore` 中，不会提交到版本控制
-- 在另一台机器克隆后需重新执行 `bootstrap.py --apply`
-- bootstrap 只替换受管的 Python hook 命令，保留无关设置
+同名不同内容、人工修改或配置错误会阻止本次全部写入。源删除默认只报告；
+先预览 `--check --prune`，再使用 `--apply --prune` 清理未被修改的历史受管项。
+额外文件保留。退出码：`0` 一致或已应用，`1` 漂移或待清理，`2` 冲突或错误。
 
-**跨平台验证：**
-```bash
-# 验证交付目标操作系统的可移植性
-python3 skills/multi-agent-sync/scripts/validate_portability.py --root "$TARGET" --platform macos
-python3 skills/multi-agent-sync/scripts/validate_portability.py --root "$TARGET" --platform windows
-python3 skills/multi-agent-sync/scripts/validate_portability.py --root "$TARGET" --platform linux
-```
+旧项目先执行 `--migrate` 查看差异；`--from` 只允许与迁移诊断一起使用。
+中断恢复使用 `--recover`。`.agent-sync/local/` 及本机 settings 必须忽略，
+共享清单、源模板和公共 profiles 必须提交。详见 [迁移说明](../skills/multi-agent-sync/references/migration.md)。
 
-> **Windows PowerShell 等价命令**：将 `python3` 替换为 `py -3`，路径使用 Windows 格式。
+可移植性检查使用 `validate_portability.py --root "$TARGET" --platform macos`，
+目标可改为 `windows` 或 `linux`。Windows 将 `python3` 替换为 `py -3`。
+工具要求 Python 3.10+；真实 agent 的技能发现、规则加载和 hook 事件仍需单独验证。
 
 ### 7.8 Manifest Platform
 

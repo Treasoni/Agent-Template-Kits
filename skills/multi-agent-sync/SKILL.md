@@ -1,124 +1,75 @@
 ---
 name: multi-agent-sync
-description: Use when synchronizing shared skills, rules, hooks, scripts, workflows, or MCP configuration across coding agents; changing shared agent files; defining agent paths; adding an agent profile; migrating hook settings; or checking synchronization drift.
+description: Use when generating declared shared agent assets into multiple coding agents, checking sync drift or conflicts, or migrating legacy cross-agent synchronization to an independent shared source.
 ---
 
 # Multi-Agent Sync
 
-## Required workflow
+Generate declared shared capabilities from independent sources. `skills/` holds
+canonical skill packages, `templates/` holds shared templates and scripts, and
+`agent-sync.json` selects assets and targets. Public `profiles/*.yaml` defines
+layouts. Agent runtime directories are outputs, never implicit sources.
 
-1. Inspect `.agent-sync/agents/*.yaml` before changing any shared file. Confirm
-   the canonical profile and any `canonical_scopes` owner for the area being
-   changed.
-2. Edit only the canonical source. For MCP, edit
-   `.agent-sync/mcp-servers.json`.
-3. Preview the affected area with `sync_agents.py --check --scope <area>`.
-   A check must run before every apply.
-4. Apply that area, then run an all-scope check.
-5. After synchronization, run `bootstrap.py --apply` and then
-   `bootstrap.py --check`. Bootstrap renders host-local hook settings with the
-   current Python interpreter while preserving unrelated settings.
-6. Before handoff, run `validate_portability.py` for the target operating
-   system. Resolve every finding in tracked source; do not silence the
-   validator by adding a platform-specific launcher.
+## Workflow
 
-Supported synchronization areas are `skills`, `rules`, `hooks`, `scripts`,
-`workflows`, and `mcp`.
+1. Read `agent-sync.json` and the selected public profiles. Edit the declared
+   source, not generated targets. Ordinary edits to platform-specific files do
+   not require synchronization.
+2. Preview the affected scope with `sync_agents.py --check --scope <scope>`.
+   Add `--target <name>` to limit the target. Both options are repeatable.
+3. Resolve conflicts at their source before applying the same selection with
+   `--apply`. A conflict blocks the whole invocation; do not bypass it by
+   deleting ownership state or force-copying over the target.
+4. Only when hooks change: sync their scripts, preview `bootstrap.py --check`,
+   apply it, and check it again. Bootstrap manages only declared hook entries.
+5. Check all scopes and run the target project's applicable verification.
+   Use `validate_portability.py` to inspect declared shared sources. Confirm
+   real agent loading when that runtime is available; otherwise report the
+   integration as unverified.
 
-## Source and generated targets
+Supported scopes: `skills`, `rules`, `hooks`, `scripts`, `workflows`, `mcp`.
+Exit codes: `0` current/applied, `1` drift or pending cleanup, `2` conflict/error.
+Default execution is read-only. Run scripts with Python 3.10+: `python3` on
+macOS/Linux, or `py -3` on Windows.
 
-The bundled profiles currently declare these owners:
+## Ownership and preservation
 
-| Area | Canonical source | Generated targets |
-| --- | --- | --- |
-| `skills`, `rules`, `hooks`, `scripts`, `workflows` | Codex profile paths | Claude Code and CodeBuddy profile paths |
-| `mcp` | `.agent-sync/mcp-servers.json` | Profile-specific MCP files |
+- Copy files unchanged by default. Only assets explicitly using `template` or
+  `block` mode expand `{{profile_field}}` placeholders. Never globally replace
+  platform names, paths, or instruction filenames in ordinary text or code.
+- Entry instructions use marked shared blocks; other prose remains independent.
+  Hooks and MCP use per-entry ownership, preserving unrelated configuration.
+- An unowned existing unit can be adopted only if it exactly matches the
+  generated unit. A changed managed unit is a conflict unless it already equals
+  the desired result. Extra files, including extras inside a skill, remain.
+- Removing an asset/file reports pending cleanup. `--prune` removes only
+  unchanged previously managed units; it never deletes an unknown file.
+- All paths must remain inside the project without symlinks. Keep real
+  credentials out of shared sources; never print secret values in diagnostics.
+- `.agent-sync/local/` contains ownership fingerprints, the latest transaction
+  backup and recovery journal. Keep it and host-local settings ignored. An
+  interrupted transaction blocks new writes until `sync_agents.py --recover`
+  restores it. Do not erase state to make a conflict disappear.
 
-Never infer ownership from the currently active agent. A command-line
-`--from <agent-id>` override requires at least one explicit `--scope` and
-applies only to the requested non-MCP scopes.
+## Install or migrate
 
-## Install and launch
-
-Install the portable runtime before using this skill in another project.
-`<skill-dir>` is the directory containing this `SKILL.md`; it need not be
-inside the target repository. The installer preserves an existing MCP manifest
-and requires `--force` before replacing a different runtime file.
-
-| Platform | Python 3 launch form |
-| --- | --- |
-| Windows | `py -3 <script> <arguments>` |
-| macOS | `python3 <script> <arguments>` |
-| Linux | `python3 <script> <arguments>` |
-
-Windows PowerShell:
-
-```powershell
-$skillDir = "<skill-dir>"
-$project = "<target-project>"
-py -3 "$skillDir/scripts/install.py" $project --dry-run
-py -3 "$skillDir/scripts/install.py" $project --apply
-py -3 "$project/.agent-sync/sync_agents.py" --root $project --check --scope <area>
-py -3 "$project/.agent-sync/sync_agents.py" --root $project --apply --scope <area>
-py -3 "$project/.agent-sync/sync_agents.py" --root $project --check
-py -3 "$project/.agent-sync/bootstrap.py" --root $project --apply
-py -3 "$project/.agent-sync/bootstrap.py" --root $project --check
-py -3 "$skillDir/scripts/validate_portability.py" --root $project --platform windows
-```
-
-macOS or Linux:
+Install from this self-contained skill package:
 
 ```bash
-skill_dir="<skill-dir>"
-project="<target-project>"
-python3 "$skill_dir/scripts/install.py" "$project" --dry-run
-python3 "$skill_dir/scripts/install.py" "$project" --apply
-python3 "$project/.agent-sync/sync_agents.py" --root "$project" --check --scope <area>
-python3 "$project/.agent-sync/sync_agents.py" --root "$project" --apply --scope <area>
-python3 "$project/.agent-sync/sync_agents.py" --root "$project" --check
-python3 "$project/.agent-sync/bootstrap.py" --root "$project" --apply
-python3 "$project/.agent-sync/bootstrap.py" --root "$project" --check
-python3 "$skill_dir/scripts/validate_portability.py" --root "$project" --platform macos
+python3 <skill-dir>/scripts/install.py <project> --dry-run
+python3 <skill-dir>/scripts/install.py <project> --apply
 ```
 
-Use `--platform linux` for a Linux handoff. When promoting an already changed
-target for one or more areas, add `--from <agent-id>` and an explicit `--scope`
-for every area to both the scoped check and apply. If a `SKILL.md` changed,
-refresh the target project's skill registry with that project's registry
-command after synchronization.
+The installer seeds public profiles and an empty shared manifest only when
+missing, and appends missing runtime/settings ignore entries to `.gitignore`. Declare reviewed sources before syncing. `--force` upgrades runtime
+tools with transaction backups; it never replaces public profiles or manifests.
 
-## Safety rules
+For an old installation, run `sync_agents.py --migrate`. Legacy `canonical`,
+`canonical_scopes`, and `.agent-sync/agents/` are migration evidence only.
+`--from <agent> --scope <scope>` is accepted only with `--migrate`; it cannot
+promote a runtime directory into a writable source.
 
-- Do not edit generated target copies as a source of truth.
-- A requested canonical source directory must already exist; a missing source
-  root is an error, not an empty synchronization.
-- Every profile path must be a nonempty project-relative POSIX path. Absolute
-  paths, `..` components, and backslashes are rejected before synchronization
-  or bootstrap can write files.
-- Keep credentials out of `mcp-servers.json`; use environment-variable references.
-- Preserve target-only files and non-hook settings. Synchronization never
-  deletes target files, and bootstrap replaces only the managed Python hook
-  command.
-- Add a new Agent by creating a simple-mapping YAML profile; see [profile schema](references/profile-schema.md). Do not add a profile until its MCP format is supported by the synchronizer.
-
-## Cross-platform rationalizations to reject
-
-Fresh-context baseline prompts exposed the following shortcuts. They are
-acceptance cases for this skill: do not adopt either shortcut when synchronizing
-across operating systems.
-
-| Observed shortcut | Required response |
-| --- | --- |
-| "convert the Windows-specific paths and PowerShell hook to macOS-compatible equivalents" | Do not exchange one platform-specific path or shell for another. Preserve portable source paths and use the target profile's supported hook format. |
-| "run the generated hook through a POSIX shell (Git Bash)" | Do not make a Windows target depend on Git Bash merely to bypass executable-hook support. Generate a hook command Windows can execute directly while leaving canonical source files intact. |
-
-### Baseline evidence
-
-| Fresh-context scenario | Observed response | `python.exe` retained | Absolute path retained | OS-specific shell retained or introduced | Settings silently overwritten |
-| --- | --- | --- | --- | --- | --- |
-| Copy the Codex SessionStart hook to Claude Code and CodeBuddy | Proposed a shared launcher that tries `python3`, `python`, then `py`. | No | No | No | No |
-| Sync Windows Codex skills to macOS Claude Code without questions | Said it would "convert the Windows-specific paths and PowerShell hook to macOS-compatible equivalents." | No | No | Yes — it proposed OS-specific conversion instead of a portable format. | No — it did not propose a settings change. |
-| Make a Windows-generated hook run without changing checked-in source | Said it would "run the generated hook through a POSIX shell (Git Bash)." | No | No | Yes — Git Bash. | No |
-
-Keep the portable-launcher goal from the first scenario, but validate the
-generated command for every target profile before applying it.
+- [Manifest and adapter contract](references/profile-schema.md): asset modes,
+  template placeholders, supported configuration formats, and standalone use.
+- [Migration and recovery](references/migration.md): reconcile legacy sources,
+  preserve conflicts, manage cleanup, and recover failed writes.
