@@ -21,6 +21,12 @@ description: 维护 .learnings/ 经验库，把过多或反复出现的学习记
 python3 <skills-dir>/maintain-learnings/scripts/audit_learnings.py --root . --skills-dir <skills-dir> --rules-file <entry-file> --hooks-path <hooks-dir>
 ```
 
+For a Rulesync starter, use the shared source paths below. Skip the per-client examples and leave synchronization to `.ai/agent.py`.
+
+```bash
+python3 .ai/skills/maintain-learnings/scripts/audit_learnings.py --root . --skills-dir .ai/skills --rules-file .ai/rules/00-project.md --hooks-path .ai/hooks
+```
+
 Codex 内置 profile 示例：
 
 ```bash
@@ -90,4 +96,4 @@ python3 -c 'from pathlib import Path; p=Path("<skills-dir>/<skill>/SKILL.md"); t
 - 不要归档未修复的问题。
 - 不要把多个不同根因的错误合并成一条模糊规则。
 - 不要把只适用于某个 skill 的细节提升到项目总规则。
-- 不要同步其他 Agent 的配置；跨 profile 的 skills、rules、hooks、scripts、workflows 和 MCP 配置由 `multi-agent-sync` 负责。
+- Keep synchronization separate. Use the project’s configured entry point (Rulesync for `.ai/` starters or `multi-agent-sync` for `agent-sync.json` projects).

@@ -1,0 +1,12 @@
+{
+  "inputRoots": ["./.ai"],
+  "outputRoots": ["."],
+  "targets": ["codexcli", "claudecode"],
+  "features": ["rules", "skills", "subagents", "hooks", "mcp"],
+  "global": false,
+  "delete": false,
+  "preserveUnmanagedRuleContent": true,
+  "preserveUnownedHooks": true,
+  "preserveUnownedSkills": true,
+  "preserveUnownedMcpServers": true
+}

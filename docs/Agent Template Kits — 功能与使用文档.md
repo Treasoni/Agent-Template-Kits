@@ -39,7 +39,7 @@ Agent Template Kits 是一组**可移植、可安装**的 AI Agent 工程模板�
 | 长任务中断后无法恢复，缺乏流程管控 | **可恢复 Workflow**：基于状态机的阶段管理，支持中断恢复 |
 | 技能散落各处，无法统一管理 | **技能注册表**：自动扫描和同步所有 SKILL.md 元数据 |
 | 提交代码前没有密钥安全检查 | **密钥审计**：扫描 Git 工作树中的 API Key、Token、密码和私钥 |
-| 多个 AI 助手之间配置不同步，手动维护易出错 | **多 Agent 同步**：以一个 canonical profile 为源，自动同步到其他 Agent |
+| 多个 AI 助手之间配置不同步，手动维护易出错 | 新项目由 Rulesync 从 `.ai/` 生成，原有项目可沿用 `agent-sync.json` |
 | 缺乏资产版本和权限的可验证合同 | **Manifest Platform**：为 workflow、skill、hook 建立可验证的注册表与权限合同 |
 
 ### 设计理念
@@ -116,7 +116,7 @@ Agent Template Kits 是一组**可移植、可安装**的 AI Agent 工程模板�
 
 跨 profile 共享配置的唯一同步器。
 
-- 以一个 canonical profile 为源，同步 skills、rules、hooks、scripts、workflows 和 MCP 配置
+- 按共享清单从独立源同步 skills、rules、hooks、scripts、workflows 和 MCP 配置
 - 支持 6 种同步范围：`skills`、`rules`、`hooks`、`scripts`、`workflows`、`mcp`
 - 先用 `--check` 审阅漂移，再只对受影响 scope 使用 `--apply`
 - `bootstrap.py` 根据当前主机 Python 解释器生成本机 hook 配置（`hooks.json` / `settings.json`），这些文件被 gitignored
@@ -175,20 +175,60 @@ Agent Template Kits 是一组**可移植、可安装**的 AI Agent 工程模板�
 
 ## 5. 快速开始
 
-### 第一步：获取模板
+### 初始化新项目或接入已有代码
 
 ```bash
 git clone https://github.com/Treasoni/Agent-Template-Kits.git
 cd Agent-Template-Kits
 
-# 生成本机 Codex / Claude runtime；公共 canonical core 不依赖网络
-python3 scripts/sync-runtime-skills.py --apply
-
-# 可选：按 commit + 内容哈希安装 skills-lock.json 中的第三方开发 skills
-python3 scripts/sync-runtime-skills.py --apply --with-external
+python3 scripts/install.py init --target ../my-project --apply --yes
 ```
 
-### 第二步：指定目标项目
+目标目录缺失时自动创建。去掉 `--apply --yes` 可只读预览。默认启用 Codex 和 Claude Code，首次或后续初始化时加 `--with-codebuddy` 可启用第三端。仅在可信项目启用 Hooks。
+
+初始化器优先使用 PATH 中的 Rulesync 53.1.0 或已校验的缓存。缺失时仅在应用阶段下载[官方独立程序](https://github.com/dyoshikawa/rulesync/releases/tag/v53.1.0)并校验 SHA-256。可加 `--offline` 禁止下载。业务项目无需安装 Node。
+
+在新项目根目录打开客户端。日常从 `docs/ai/tasks.md` 和 `docs/ai/progress.md` 接手任务。新克隆先运行 sync。修改 `.ai/` 后在该项目中执行以下命令。
+
+```bash
+cd ../my-project
+python3 .ai/agent.py preview
+python3 .ai/agent.py sync
+python3 .ai/agent.py check
+```
+
+### 日常协作
+
+| 位置 | 使用方式 |
+| --- | --- |
+| `.ai/rules/00-project.md` | 共享入口。Rulesync 维护各端入口的标记区，手写内容放在标记外 |
+| `.ai/skills/` 和 `.ai/subagents/` | 维护技能与角色。初始技能包括 digest、maintain-learnings 和 prompt-cache-optimizer |
+| `.ai/hooks.jsonc` 和 `.ai/mcp.jsonc` | 配置会话开始提醒和共享服务。可按 `.ai/guides/sync.md` 启用 Codex 会话结束时的只读 Git 提醒 |
+| `.ai/workflows/` | 用 shared-assets 示例创建工作流。主 Agent 通过 `.ai/scripts/todo-state.sh` 管理命名状态 |
+| `docs/ai/` | tasks、progress 用于日常交接，overview、architecture、decisions、issues、changelog 按需维护 |
+| `.learnings/` | 记录经验、错误和已提炼的规则 |
+
+开发前查看任务和进度，按唯一编号登记负责人、状态和修改范围。只读咨询无需登记。暂停或完成时记录实际验证结果、未验证项、阻塞和下一步。任务状态可选待处理、进行中、阻塞、已完成。新项目允许任务表为空。
+
+preview 在临时目录演练生成，列出变更路径。sync 同步索引、路由和客户端文件。check 检查文件差异、工作流结构、已声明 Manifest 的依赖、可移植性和项目记忆。检查出错返回非零状态。新增技能可以先不写 Manifest，已声明的依赖必须存在且不形成环。可单独运行以下只读检查。
+
+```bash
+python3 .ai/scripts/sync_skill_registry.py --check
+bash .ai/scripts/sync-workflow-routing.sh --preview
+bash .ai/scripts/sync-workflow-routing.sh --check
+```
+
+### 安装、冲突和离线使用
+
+- 需要 Python 3.10+ 和 Bash，推进工作流还需要 Perl。独立程序覆盖 macOS 和 Linux 的 arm64、x64 以及 Windows x64。Windows 用户可在 Git Bash 中操作，按本机情况调整 hooks.jsonc 中的 Python 命令。
+- 独立程序缓存于用户主目录的 `.cache/agent-template-kits/53.1.0/`。缺少可用程序时，安装预览只列出模板和客户端，实际应用前再核对生成文件。新克隆执行 sync 时也可下载。preview 和 check 不会下载。
+- 将公共源、七份记忆、项目入口、rulesync.jsonc 和 `.agent-template-kits/install-state.json` 纳入版本管理。本机生成记录、客户端配置和工作流运行文件由 .gitignore 排除。保留客户端的本地扩展，移除或改名后手动核对旧文件。
+- 目标已有手写入口时保留原文。遇到同名技能、已有共享源或用户修改的生成区冲突，先比对提示路径，将应共享的调整合并到公共源，把个人内容留在标记外或单独文件，再重新预览。
+- 更新时从模板仓库执行 `python3 scripts/install.py update --target ../my-project`，核对后追加 `--apply --yes`。已填写的文档和经验保留，双方同时修改的模板文件需要手动合并。原 Python 多端同步项目继续使用自己的入口，不运行 init。
+
+### 按组件安装到原有项目
+
+以下示例从模板仓库运行，适用于独立组件和原有的 12 种布局。模板仓库自身的本地开发技能可用 `python3 scripts/sync-runtime-skills.py --apply` 生成。
 
 ```bash
 # 你的目标项目目录（必须已存在）
@@ -198,7 +238,7 @@ test -d "$TARGET"
 
 > **Windows 用户**：以下命令中将 `python3` 替换为 `python`。脚本同时接受 `python3` 或 `python`，生成的 hooks 在 Windows 上使用 `python.exe`。
 
-### 第三步：自动检测并安装（推荐）
+### 自动检测并安装组件
 
 ```bash
 # 1. 只检测，不修改目标项目——查看自动识别结果
@@ -575,6 +615,8 @@ python3 skills/sync-skill-registry/scripts/sync_skill_registry.py \
 ---
 
 ## 9. 更新已安装的模板
+
+本节的备份和逐项接受冲突适用于组件安装模式。Rulesync 项目请使用第 5 节的更新流程。
 
 通过统一安装器完成的安装会在目标项目保存 `.agent-template-kits/install-state.json`，记录已选 profile、组件和受管文件的指纹。这让更新器能区分模板变更与项目自己的定制内容。
 

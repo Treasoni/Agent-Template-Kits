@@ -4,6 +4,9 @@
 
 ### 新增
 
+- `scripts/install.py init` 初始化可独立运行的 Rulesync 项目，默认支持 Codex 和 Claude Code，可追加 CodeBuddy。提供七份共享交接文档、离线缓存和预览、同步、检查命令。
+- 技能索引支持只读 `--check`，工作流路由支持 `--preview`，Manifest 校验可定位循环依赖。
+
 - `multi-agent-sync` v2 采用 `agent-sync.json` 独立共享清单、公共 profiles 与显式模板；覆盖技能、规则、脚本、工作流、hooks 和 MCP。
 - 同步与运行时技能生成复用逐文件/区块/配置条目的归属指纹，预检查全部冲突、原子写入、失败回滚及中断恢复；未知文件保留。
 - 新增 `--target`、显式 `--prune`、只读 `--migrate` 与 `--recover`；旧 `--from` 和 canonical profile 仅用于迁移诊断。安装器不自动将运行目录发布为源。

@@ -29,6 +29,9 @@ import sys
 SCRIPT_DERIVED_SKILL_DIR = pathlib.Path(__file__).resolve().parent.parent.parent  # e.g. .claude/skills/
 SCRIPT_DERIVED_INVOCATION_FILE = SCRIPT_DERIVED_SKILL_DIR.parent / "rules" / "common" / "skill-invocation.md"
 SOURCE_SKILL_DIR = pathlib.Path(__file__).resolve().parent.parent
+if SOURCE_SKILL_DIR.name == ".ai":
+    SCRIPT_DERIVED_SKILL_DIR = SOURCE_SKILL_DIR / "skills"
+    SCRIPT_DERIVED_INVOCATION_FILE = SOURCE_SKILL_DIR / "guides/common/skill-invocation.md"
 PROFILE_ROOT = SOURCE_SKILL_DIR / "profiles"
 if not PROFILE_ROOT.is_dir():
     PROFILE_ROOT = pathlib.Path(__file__).resolve().parents[3] / "profiles"
@@ -78,6 +81,13 @@ def load_agent_profiles() -> dict[str, dict[str, str]]:
 
 
 AGENT_PROFILES = load_agent_profiles()
+if SOURCE_SKILL_DIR.name != ".ai":
+    for layout in AGENT_PROFILES.values():
+        parts = pathlib.Path(layout["skills_dir"]).parts
+        if SCRIPT_DERIVED_SKILL_DIR.parts[-len(parts):] == parts:
+            project_root = SCRIPT_DERIVED_SKILL_DIR.parents[len(parts) - 1]
+            SCRIPT_DERIVED_INVOCATION_FILE = project_root / layout["registry_file"]
+            break
 
 # 已知技能的默认分类回退（用于 symlink 技能或未声明 category 的情况）
 FALLBACK_CATEGORIES = {
@@ -105,8 +115,7 @@ def parse_frontmatter(text: str) -> dict:
 
     frontmatter = {}
     for line in lines[1:end_idx]:
-        line = line.strip()
-        if not line or line.startswith("#"):
+        if line.startswith((" ", "\t")) or not line or line.startswith("#"):
             continue
         if ":" in line:
             key, _, value = line.partition(":")
@@ -427,7 +436,13 @@ def parse_args(argv=None):
         action="store_true",
         help="输出详细调试信息",
     )
-    return parser.parse_args(argv)
+    parser.add_argument("--check", action="store_true", help="只读检查技能索引，过期时退出码为 1")
+    args = parser.parse_args(argv)
+    if args.check and (args.create or args.with_skill or args.dry_run):
+        parser.error("--check cannot be combined with --create, --with-skill or --dry-run")
+    if SOURCE_SKILL_DIR.name == ".ai" and args.with_skill:
+        parser.error("--with-skill requires the distributable skill package")
+    return args
 
 
 def resolve_under_root(root: pathlib.Path, value: str | pathlib.Path) -> pathlib.Path:
@@ -482,7 +497,7 @@ def install_skill(skills_dir: pathlib.Path, dry_run: bool) -> None:
         return
     skills_dir.mkdir(parents=True, exist_ok=True)
     shutil.copytree(SOURCE_SKILL_DIR, target)
-    if PROFILE_ROOT.is_dir():
+    if PROFILE_ROOT.is_dir() and not (target / "profiles").exists():
         shutil.copytree(PROFILE_ROOT, target / "profiles")
     print(f"已复制 skill: {target}")
 
@@ -590,6 +605,12 @@ def main():
     # Preserve the `\n` before ### 1. 分析意图
     new_text = text[:section_start] + new_tables + "\n" + text[section_end:]
 
+    if args.check:
+        if new_text != text:
+            print(f"索引过期: {invocation_file}", file=sys.stderr)
+            return 1
+        return 0
+
     if args.dry_run:
         print("\n─── Dry Run ──────────────────────────────────────────")
         print(f"将更新 {invocation_file}")
@@ -613,7 +634,8 @@ def main():
         return 0
 
     # Step 10: Write back
-    invocation_file.write_text(new_text, encoding="utf-8")
+    if new_text != text:
+        invocation_file.write_text(new_text, encoding="utf-8", newline="\n")
     print(f"\n[OK] 已更新 {invocation_file}")
 
     if added_names or removed_names:

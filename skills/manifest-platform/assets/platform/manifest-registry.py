@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from graphlib import CycleError, TopologicalSorter
 import json
 import re
 import sys
@@ -332,11 +333,14 @@ def validate_hooks(root: Path, registry: dict[str, Any], artifacts: list[Artifac
     return errors
 
 
-def discover_and_validate(root: Path, registry: dict[str, Any]) -> tuple[list[Artifact], list[str]]:
+def discover_and_validate(
+    root: Path, registry: dict[str, Any], *, declared_only: bool = False
+) -> tuple[list[Artifact], list[str]]:
     artifacts: list[Artifact] = []
     errors: list[str] = []
     discovered = manifest_paths(root, registry)
-    errors.extend(missing_manifest_errors(root, registry, discovered))
+    if not declared_only:
+        errors.extend(missing_manifest_errors(root, registry, discovered))
     for expected_kind, path in discovered:
         try:
             artifacts.append(validate_manifest(root, registry, expected_kind, path))
@@ -351,6 +355,12 @@ def discover_and_validate(root: Path, registry: dict[str, Any]) -> tuple[list[Ar
         for dependency in artifact.data["spec"]["dependsOn"]:
             if dependency not in identifiers:
                 errors.append(f"{artifact.path}: unknown dependency {dependency}")
+    # The sorter reports successors. Reverse the path to show dependsOn edges.
+    graph = {key: item.data["spec"]["dependsOn"] for key, item in identifiers.items()}
+    try:
+        TopologicalSorter(graph).prepare()
+    except CycleError as exc:
+        errors.append("dependency cycle: " + " -> ".join(reversed(exc.args[1])))
     errors.extend(validate_hooks(root, registry, artifacts))
     return artifacts, errors
 
@@ -398,7 +408,8 @@ def main() -> int:
         help="Registry YAML path. Defaults to registry.yaml beside this script.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
-    subparsers.add_parser("validate", help="Validate all discovered manifests and hook registrations")
+    validate = subparsers.add_parser("validate", help="Validate all discovered manifests and hook registrations")
+    validate.add_argument("--declared-only", action="store_true", help="Allow entries without a manifest")
     list_parser = subparsers.add_parser("list", help="List discovered artifacts")
     list_parser.add_argument("--json", action="store_true", help="Emit JSON instead of a Markdown table")
     init_parser = subparsers.add_parser("init", help="Create a minimal manifest for one artifact")
@@ -412,7 +423,7 @@ def main() -> int:
         registry = load_registry(registry_path(root, args.registry))
         if args.command == "init":
             return command_init(root, registry, args)
-        artifacts, errors = discover_and_validate(root, registry)
+        artifacts, errors = discover_and_validate(root, registry, declared_only=getattr(args, "declared_only", False))
         if args.command == "list":
             if args.json:
                 payload = [artifact.data | {"path": artifact.path.relative_to(root).as_posix(), "id": artifact.identifier} for artifact in artifacts]

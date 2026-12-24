@@ -80,6 +80,14 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: choco install ripgrep --no-progress -y
+      - name: Exercise verified standalone Rulesync and populate offline test cache
+        shell: pwsh
+        run: |
+          $starter = Join-Path $env:RUNNER_TEMP "starter project"
+          python scripts/install.py init --target $starter --with-codebuddy --apply --yes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python "$starter/.ai/agent.py" check --offline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run project validation
         shell: bash
         run: bash scripts/validate.sh

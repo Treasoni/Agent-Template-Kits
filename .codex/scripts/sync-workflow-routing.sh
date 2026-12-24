@@ -10,10 +10,11 @@ END_MARKER="<!-- workflow-routing:generated:end -->"
 usage() {
   cat <<'USAGE'
 Usage:
-  sync-workflow-routing.sh [--check] [--root DIR] [--agent-dir DIR]
+  sync-workflow-routing.sh [--check | --preview] [--root DIR] [--agent-dir DIR]
 
 Options:
   --check          Fail if workflow-routing.md is stale instead of updating it.
+  --preview        Print the routing diff without updating the file.
   --root DIR       Project root. Defaults to the parent of the installed agent dir.
   --agent-dir DIR  Agent configuration directory (default: inferred from script path).
   --help           Show this help message.
@@ -46,8 +47,9 @@ find_python() {
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --check)
-      MODE="check"
+    --check|--preview)
+      [ "$MODE" = "apply" ] || { warn "choose --check or --preview"; exit 2; }
+      MODE="${1#--}"
       ;;
     --root)
       if [ "$#" -lt 2 ]; then
@@ -191,7 +193,7 @@ end = os.environ["END_MARKER"]
 generated_table = os.environ["GENERATED_TABLE"]
 
 text = routing_file.read_text(encoding="utf-8")
-if start not in text or end not in text:
+if text.count(start) != 1 or text.count(end) != 1 or text.index(start) >= text.index(end):
     print(f"sync-workflow-routing: missing generated markers in {routing_file}", file=sys.stderr)
     sys.exit(1)
 
@@ -200,12 +202,16 @@ _, after = rest.split(end, 1)
 replacement = f"{start}\n{generated_table}\n{end}"
 new_text = before + replacement + after
 
-if mode == "check":
+if mode == "preview":
+    import difflib
+    print("".join(difflib.unified_diff(text.splitlines(True), new_text.splitlines(True),
+                                       fromfile=str(routing_file), tofile="generated")), end="")
+elif mode == "check":
     if new_text != text:
         print(f"sync-workflow-routing: stale routing table: {routing_file}", file=sys.stderr)
         sys.exit(1)
     print(f"sync-workflow-routing: up to date: {routing_file}")
-else:
-    routing_file.write_text(new_text, encoding="utf-8")
+elif new_text != text:
+    routing_file.write_text(new_text, encoding="utf-8", newline="\n")
     print(f"sync-workflow-routing: updated: {routing_file}")
 PY

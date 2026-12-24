@@ -421,7 +421,7 @@ def confirm(selected: list[Profile], components: tuple[str, ...], target: Path, 
 def build_parser(profiles: dict[str, Profile]) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Detect supported agent layouts and install selected template components.",
-        epilog="Profiles: " + ", ".join(sorted(profiles)),
+        epilog="New project: install.py init --target DIR. Profiles: " + ", ".join(sorted(profiles)),
     )
     parser.add_argument("--target", required=True, help="Existing target project directory")
     parser.add_argument("--detect", action="store_true", help="Show detected profile candidates and their evidence")
@@ -444,6 +444,8 @@ def install_main(argv: list[str] | None = None) -> int:
     target = Path(args.target).expanduser().resolve()
     if not target.is_dir():
         parser.error(f"--target must be an existing directory: {target}")
+    if args.apply and (target / ".ai/agent.py").exists() and (target / "rulesync.jsonc").exists():
+        parser.error("Rulesync starter detected. Use init or update, not a second installer.")
     components = parse_components(args.components, parser)
 
     detected = detect_profiles(target, profiles)
@@ -721,7 +723,25 @@ def update_main(argv: list[str] | None = None) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments[:1] == ["init"]:
+        import project_starter
+        return project_starter.main(arguments[1:])
+    if "--update" in arguments:
+        arguments.remove("--update")
+        arguments.insert(0, "update")
     if arguments and arguments[0] == "update":
+        selector = argparse.ArgumentParser(add_help=False)
+        selector.add_argument("--target", type=Path)
+        args, _ = selector.parse_known_args(arguments[1:])
+        if args.target:
+            path = state_path(args.target.expanduser())
+            try:
+                state = json.loads(path.read_bytes()) if path.is_file() else None
+            except (OSError, ValueError) as error:
+                selector.error(f"invalid install state: {path}: {error}")
+            if isinstance(state, dict) and state.get("mode") == "rulesync":
+                import project_starter
+                return project_starter.main(arguments[1:], update=True)
         return update_main(arguments[1:])
     return install_main(arguments)
 

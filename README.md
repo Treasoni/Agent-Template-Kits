@@ -1,6 +1,6 @@
 # Agent Template Kits
 
-可安装到其他项目的 Agent 工程模板源。它提供自学习、环境变量规范、提示缓存、可恢复 workflow、技能注册表、多 Agent 同步、manifest registry 和安全审计，不是需要部署的应用。
+用一条命令为项目配置 Codex 和 Claude Code。两个客户端共用任务、开发进度和工作流，Rulesync 从项目内的 `.ai/` 生成各端配置。还可以按需启用 CodeBuddy，或沿用支持 12 种布局的组件安装器。
 
 当前目标版本：`v0.1.0` 发布候选。
 
@@ -9,7 +9,8 @@
 ```text
 skills/ + templates/ + profiles/ + docs source
                     │
-                    ├── scripts/install.py ──> 目标项目
+                    ├── scripts/install.py init ──> 目标项目 .ai/ + docs/ai/ ──> Rulesync
+                    ├── scripts/install.py --profile … ──> 按组件安装
                     └── scripts/sync-runtime-skills.py ──> 本机 Agent runtime
 ```
 
@@ -30,10 +31,35 @@ skills/ + templates/ + profiles/ + docs source
 
 ## 快速开始
 
+### 初始化新项目或接入已有代码
+
 ```bash
 git clone https://github.com/Treasoni/Agent-Template-Kits.git
 cd Agent-Template-Kits
 
+python3 scripts/install.py init --target ../my-project --apply --yes
+```
+
+目标目录缺失时自动创建。去掉 `--apply --yes` 可只读预览。默认启用 Codex 和 Claude Code，首次或后续初始化时加 `--with-codebuddy` 可启用第三端。仅在可信项目启用 Hooks。
+
+初始化器优先使用 PATH 中的 Rulesync 53.1.0 或已校验的缓存。缺失时仅在应用阶段下载[官方独立程序](https://github.com/dyoshikawa/rulesync/releases/tag/v53.1.0)并校验 SHA-256。可加 `--offline` 禁止下载。业务项目无需安装 Node。
+
+在新项目根目录打开客户端。日常从 `docs/ai/tasks.md` 和 `docs/ai/progress.md` 接手任务。新克隆先运行 sync。修改 `.ai/` 后在该项目中执行以下命令。
+
+```bash
+cd ../my-project
+python3 .ai/agent.py preview
+python3 .ai/agent.py sync
+python3 .ai/agent.py check
+```
+
+安装器在临时目录内检查差异，冲突会列出路径并阻止写入。遇到问题请查阅[详细指南](docs/USER_GUIDE.html)。
+
+### 原有项目按组件安装
+
+已经使用 `agent-sync.json` 的项目继续使用原命令。两种方式分别管理各自的客户端配置。在模板仓库中执行以下命令。
+
+```bash
 export TARGET=/absolute/path/to/your-project
 test -d "$TARGET"
 
@@ -108,14 +134,14 @@ skills/security-secret-audit/scripts/audit-secrets.sh --history
 
 ## 更新已有安装
 
-统一安装器会把受管文件指纹写入目标项目的 `.agent-template-kits/install-state.json`：
+统一安装器把安装选项与受管文件指纹保存在目标项目的 `.agent-template-kits/install-state.json`。在模板仓库中运行以下命令，更新时沿用已安装的模式。
 
 ```bash
-python3 scripts/install.py --target "$TARGET" --update
-python3 scripts/install.py --target "$TARGET" --update --apply --yes
+python3 scripts/install.py update --target "$TARGET"
+python3 scripts/install.py update --target "$TARGET" --apply --yes
 ```
 
-检测到用户修改的受管文件时，更新器停止并要求逐项 `--accept <path>`；应用前会写入备份目录。
+Rulesync 项目保留已填写的记忆和经验，遇到双方同改的模板文件会停止并提示手动合并。原组件安装器支持逐项 `--accept <path>` 并在应用前备份。
 
 ## 仓库验证
 

@@ -99,11 +99,13 @@ state_file_pattern: "workspace/workflow-runs/feature-{task}.workflow.md"
 After every workflow create, change, rename, or deletion, run:
 
 ```bash
+<agent-dir>/scripts/sync-workflow-routing.sh --preview
 <agent-dir>/scripts/sync-workflow-routing.sh
 <agent-dir>/scripts/sync-workflow-routing.sh --check
 ```
 
-The first command regenerates only the marked block in `<agent-dir>/rules/workflow-routing.md`; the second is suitable for pre-commit or CI and fails when the registry is stale.
+Preview the routing diff, regenerate the marked block, then check for drift.
+The final command fails when the registry is stale and can run in CI.
 
 ## State Rules
 

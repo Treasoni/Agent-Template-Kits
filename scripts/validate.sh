@@ -45,6 +45,13 @@ PYTHON_BIN="$(find_python)" || {
 log "python syntax"
 "$PYTHON_BIN" -m py_compile \
   scripts/install.py \
+  scripts/project_starter.py \
+  templates/starter/ai/agent.py \
+  templates/starter/ai/scripts/project_files.py \
+  templates/starter/ai/scripts/project_sync.py \
+  templates/starter/ai/scripts/rulesync_tool.py \
+  templates/starter/ai/scripts/starter_checks.py \
+  templates/starter/ai/hooks/post_conversation.py \
   scripts/profile_contract.py \
   scripts/render-user-guide.py \
   templates/self-learning/install.py \

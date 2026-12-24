@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "sessionStart": [
+      {"type": "command", "command": "python3 .ai/hooks/read_learnings.py"}
+    ]
+  }
+}

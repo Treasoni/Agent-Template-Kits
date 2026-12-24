@@ -22,6 +22,10 @@ Read [the manifest contract](references/manifest-contract.md) before defining a 
 
 ## Workflow
 
+Validation rejects unknown dependencies and reports circular dependency paths.
+Use `validate --declared-only` for mixed projects where manifests are optional.
+Every declared manifest still needs valid dependencies and permissions.
+
 1. Inspect the project layout and preserve unrelated changes.
 2. Install the registry. Review a differing existing registry before using `--force`; never overwrite it by default.
 3. Review `<agent-dir>/platform/registry.yaml`. Its defaults are generated from the installer options; change only the discovery paths or hook registration file that do not match the target project.

@@ -10,6 +10,10 @@ category: 工具发现
 
 ## 工作流程
 
+Use `--check` alone with the target paths for read-only CI validation. A stale
+index exits with status 1. Rulesync projects use `python3 .ai/agent.py check`
+and regenerate with `python3 .ai/agent.py sync`.
+
 ```bash
 # 1️⃣ 预览变更（推荐先 dry-run）
 python3 .claude/skills/sync-skill-registry/scripts/sync_skill_registry.py --dry-run

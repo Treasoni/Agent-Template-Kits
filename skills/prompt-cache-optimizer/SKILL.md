@@ -26,6 +26,10 @@ description: 审计并优化 LLM 提示缓存命中率、输入 token、延迟�
 
 ### 2. Install and Inspect Foundation
 
+For a Rulesync starter with `.ai/agent.py`, inspect `.ai/guides/common/prompt-cache.md`
+and run `python3 .ai/agent.py check`. Skip the per-client bootstrap below and
+continue with the audit. Do not modify generated client entries.
+
 1. Run a read-only check first:
 
 ```bash
