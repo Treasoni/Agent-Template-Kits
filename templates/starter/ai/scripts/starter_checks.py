@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 from urllib.parse import unquote
 
+from project_workflow import state_pattern
 from workflow_state import State, fields
 
 SECTIONS = {
@@ -105,7 +106,11 @@ def workflows(root: Path) -> list[str]:
         routing = folder / "routing.yaml"
         if routing.is_file():
             values = fields(routing.read_text(encoding="utf-8"))
-            if values.get("workflow_id") != folder.name or not all(
+            try:
+                state_pattern(folder.name, values)
+            except ValueError as exc:
+                errors.append(str(exc))
+            if not all(
                 values.get(key) for key in ("required", "when_to_use", "triggers", "state_file_pattern")
             ):
                 errors.append(f"{folder.name}: incomplete or mismatched routing.yaml")

@@ -682,3 +682,25 @@ p.finish(True)
         progress = self.project / "docs/ai/progress.md"
         progress.write_bytes(progress.read_bytes() + b"\nHandoff.\n")
         self.assertIn("done complete", self.cli("workflow", "complete", *run, "P3"))
+
+    def test_check_rejects_unusable_routes_and_missing_active_hooks(self) -> None:
+        self.require_cli()
+        self.init("--apply", "--yes")
+        name = ".ai/workflows/release/routing.yaml"
+        routing = (self.project / name).read_text(encoding="utf-8")
+        for pattern in ("../{task}.workflow.md", "workspace/workflow-runs/fixed.workflow.md",
+                        "workspace/workflow-runs/{task}-{task}.workflow.md"):
+            self.write(name, routing.replace("workspace/workflow-runs/release-{task}.workflow.md", pattern))
+            self.assertIn("state_file_pattern", self.agent("check", ok=False))
+            self.assertIn("state_file_pattern", self.cli("workflow", "open", "release", "bad", ok=False))
+        self.write(name, routing)
+        hook = self.project / ".ai/hooks/read_learnings.py"
+        original = hook.read_bytes()
+        hook.unlink()
+        self.assertIn("read_learnings.py", self.agent("check", ok=False))
+        hook.write_bytes(original)
+        (self.project / ".ai/hooks/post_conversation.py").unlink()
+        self.agent("check")
+        self.write(".ai/hooks.jsonc", '{"hooks":{"stop":[{"type":"command",'
+                   '"command":"python3 .ai/hooks/post_conversation.py"}]}}')
+        self.assertIn("post_conversation.py", self.agent("check", ok=False))

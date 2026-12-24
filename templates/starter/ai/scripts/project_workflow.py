@@ -13,6 +13,15 @@ from workflow_state import State, fields
 RUNS = "workspace/workflow-runs"
 
 
+def state_pattern(workflow: str, values: dict[str, str]) -> str:
+    name = values.get("state_file_pattern", "")
+    if (values.get("workflow_id") != workflow or not re.fullmatch(r"[\w-]+", workflow)
+            or not name.startswith(RUNS + "/")
+            or not re.fullmatch(r"[\w.-]*\{task\}[\w.-]*\.workflow\.md", name[len(RUNS)+1:])):
+        raise ValueError(f"{workflow}: invalid workflow or state_file_pattern")
+    return name
+
+
 def load_state(path: Path, workflow: str, template: Path | None = None) -> State:
     state = State(path.read_text(encoding="utf-8"))
     if state.meta.get("workflow_id") != workflow:
@@ -44,10 +53,7 @@ class Run:
         folder = f".ai/workflows/{workflow}"
         template = safe_path(root, folder + "/state-template.md")
         pattern = fields(safe_path(root, folder + "/routing.yaml").read_text(encoding="utf-8"))
-        name = pattern.get("state_file_pattern", "")
-        if (pattern.get("workflow_id") != workflow or not name.startswith(RUNS + "/")
-                or not re.fullmatch(r"[\w.-]*\{task\}[\w.-]*\.workflow\.md", name[len(RUNS)+1:])):
-            raise ValueError("Invalid workflow or state_file_pattern")
+        name = state_pattern(workflow, pattern)
         self.root = root
         self.gate_phase = {"release": "P2", "development": "P3"}.get(workflow)
         self.path = safe_path(root, name.replace("{task}", task))

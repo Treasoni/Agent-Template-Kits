@@ -129,7 +129,10 @@ def local_hooks(project: Project) -> dict[str, str]:
         return replacements
 
     def command(match: re.Match[str]) -> str:
-        script = project.root / ".ai/hooks" / match.group(2)
+        relative = ".ai/hooks/" + match.group(2)
+        if not safe_path(project.stage, relative).is_file():
+            raise ValueError(f"Missing configured Hook: {relative}")
+        script = project.root / relative
         argv = [Path(sys.executable).as_posix(), "-X", "utf8", script.as_posix()]
         if os.name == "nt":
             rendered = subprocess.list2cmdline(argv)
