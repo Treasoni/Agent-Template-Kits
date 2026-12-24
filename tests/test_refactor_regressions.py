@@ -514,6 +514,27 @@ class RefactorRegressionTests(unittest.TestCase):
             run("bash", script, str(state), "complete", "P2")
             self.assertIn("current_status: complete", state.read_text(encoding="utf-8"))
 
+    def test_crlf_workflow_preserves_line_endings_and_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "state.md"
+            source = ROOT / "skills/workflow-todo-state/references/basic-state-template.md"
+            state.write_bytes(source.read_text(encoding="utf-8").replace("\n", "\r\n").encode())
+            script = ("bash", "skills/workflow-todo-state/scripts/todo-state.sh", str(state))
+            for phase in ("P0", "P1"):
+                run(*script, "start", phase)
+                run(*script, "complete", phase)
+            run(*script, "start", "P2")
+            before = state.read_bytes()
+            rejected = run(*script, "complete", "P2", check=False)
+            self.assertIn("final phase requires quality_gate", rejected.stderr)
+            self.assertEqual(state.read_bytes(), before)
+            state.write_bytes(before.replace(b"quality_gate: pending", b"quality_gate: passed"))
+            run(*script, "complete", "P2")
+            body = state.read_bytes()
+            self.assertIn(b"current_status: complete\r\n", body)
+            self.assertNotIn(b"\n", body.replace(b"\r\n", b""))
+            self.assertEqual(body.count(b"current_status:"), 1)
+
     def test_registry_removes_only_previously_managed_skills(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory)

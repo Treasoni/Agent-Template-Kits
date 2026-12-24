@@ -55,6 +55,15 @@ if [ "$PHASE_LINE_COUNT" -ne 1 ]; then
   exit 1
 fi
 
+# A Windows editor can change the line endings of a previously valid run.
+# Normalize a scratch copy so a rejected transition leaves the original intact.
+original_state="$TODO_FILE"
+if grep -q $'\r$' "$original_state"; then
+  TODO_FILE="$(mktemp "$original_state.XXXXXX")"
+  trap 'rm -f -- "$TODO_FILE"' EXIT
+  perl -pe 's/\r\n/\n/g' "$original_state" > "$TODO_FILE"
+fi
+
 TODAY="$(date +%Y-%m-%d)"
 NOW="$(date '+%Y-%m-%d %H:%M')"
 PHASE_NUM="${PHASE#P}"
@@ -309,3 +318,9 @@ case "$ACTION" in
     append_exception_record "阻塞：${REASON:-未填写原因}" "停在当前阶段，等待用户确认或补充资料"
     ;;
 esac
+
+if [ "$TODO_FILE" != "$original_state" ]; then
+  perl -pi -e 's/\r?\n/\r\n/g' "$TODO_FILE"
+  mv "$TODO_FILE" "$original_state"
+  trap - EXIT
+fi

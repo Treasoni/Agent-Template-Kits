@@ -2,3 +2,13 @@
 *.sh text eol=lf
 *.pl text eol=lf
 *.py text eol=lf
+
+# Distributable assets are read by shell tools and checked byte-for-byte.
+*.md text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
+*.jsonc text eol=lf
+*.toml text eol=lf
+*.txt text eol=lf
+*.template text eol=lf

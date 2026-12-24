@@ -141,7 +141,7 @@ class MultiAgentSyncTests(unittest.TestCase):
             root = Path(directory)
             hook = root / ".codex/hooks/demo.py"
             hook.parent.mkdir(parents=True)
-            hook.write_text("#!/usr/bin/env python3\nprint('ok')\n", encoding="utf-8")
+            hook.write_text("#!/usr/bin/env python3\nprint('ok')\n", encoding="utf-8", newline="\n")
 
             generated_config = root / ".codex/hooks.json"
             generated_config.write_bytes(b'{"command": "C:\\\\Users\\\\alice\\\\python.exe"}\r\n')
@@ -187,7 +187,7 @@ class MultiAgentSyncTests(unittest.TestCase):
                 shared_settings,
             ):
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("path = '/Users/alice/project'\n", encoding="utf-8")
+                path.write_text("path = '/Users/alice/project'\n", encoding="utf-8", newline="\n")
 
             findings = validator.validate_tree(root, "macos")
 
@@ -386,6 +386,26 @@ class SharedSourceSyncTests(unittest.TestCase):
         self.assertTrue(text.startswith('CLAUDE.md independent prefix\n'))
         self.assertTrue(text.endswith('\nIndependent suffix\n'))
         self.assertIn('Updated claude shared instructions', text)
+
+    def test_entry_block_survives_crlf_conversion_but_protects_real_edits(self):
+        path = self.root / "CLAUDE.md"
+        path.write_bytes(b"personal\r\n")
+        self.apply("--scope", "rules")
+        first = path.read_bytes()
+        self.assertNotIn(b"\n", first.replace(b"\r\n", b""))
+        path.write_bytes(first.replace(b"\r\n", b"\n"))
+        self.apply("--scope", "rules")
+        path.write_bytes(first + b"suffix\r\n")
+        (self.root / "templates/shared/instructions.md").write_bytes(b"new instructions\n")
+        self.apply("--scope", "rules")
+        current = path.read_bytes()
+        self.assertTrue(current.startswith(b"personal\r\n"))
+        self.assertTrue(current.endswith(b"suffix\r\n"))
+        self.assertIn(b"\r\nnew instructions\r\n", current)
+        path.write_bytes(current.replace(b"new instructions", b"local edit"))
+        before = contents(self.root)
+        self.assertEqual(run_sync(self.root, "--scope", "rules", "--apply").returncode, 2)
+        self.assertEqual(contents(self.root), before)
 
     def test_malformed_shared_block_prevents_all_writes(self):
         (self.root / 'CLAUDE.md').write_text('<!-- agent-sync:instructions:begin -->\nbroken')

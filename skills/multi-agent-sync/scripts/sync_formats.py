@@ -105,7 +105,8 @@ class Document:
             return self.value
         if self.kind == 'block':
             bounds = self.block_bounds(selector)
-            return self.value[slice(*bounds)].encode() if bounds else None
+            # Git and editors may convert line endings without changing the owned text.
+            return self.value[slice(*bounds)].replace('\r\n', '\n').encode() if bounds else None
         if self.kind == 'hook-json':
             entries, index = self.hook_match(selector)
             return canonical(entries[index]) if index is not None else None
@@ -119,12 +120,14 @@ class Document:
             self.value = content
         elif self.kind == 'block':
             bounds = self.block_bounds(selector)
-            text = content.decode() if content is not None else ''
+            newline = '\r\n' if '\r\n' in self.value else '\n'
+            text = content.decode().replace('\n', newline) if content is not None else ''
             if bounds:
                 self.value = self.value[:bounds[0]] + text + self.value[bounds[1]:]
             else:
-                self.value += ('\n' if self.value.endswith('\n') else '\n\n') if self.value else ''
-                self.value += text + '\n'
+                if self.value:
+                    self.value += newline if self.value.endswith('\n') else newline * 2
+                self.value += text + newline
         elif self.kind == 'hook-json':
             entries, index = self.hook_match(selector)
             event, _ = json.loads(selector)
