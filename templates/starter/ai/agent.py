@@ -23,6 +23,7 @@ from project_files import Project
 from project_sync import DIRECTORIES, load_sources, prepare
 from project_workflow import Run
 from rulesync_tool import VERSION, asset_name, resolve
+import rulesync_updates
 from verification import verify
 
 
@@ -93,6 +94,7 @@ def verify_project(target: list[str] | None) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
+    rulesync_updates.configure(actions.add_parser("rulesync", help="Check, upgrade or roll back Rulesync"))
     for name in ("preview", "sync", "check", "doctor", "verify"):
         command = actions.add_parser(name)
         command.add_argument("--offline", action="store_true", help="Never download Rulesync")
@@ -111,7 +113,9 @@ def main() -> None:
         else:
             op.set_defaults(reason="")
     args = parser.parse_args()
-    if args.action == "doctor":
+    if args.action == "rulesync":
+        rulesync_updates.manage(args)
+    elif args.action == "doctor":
         doctor()
     elif args.action == "workflow":
         workflow(args)

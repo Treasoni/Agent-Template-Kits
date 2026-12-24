@@ -1,0 +1,13 @@
+{
+  "current": {
+    "digests": {
+      "rulesync-darwin-arm64": "99190a3be725eaa82764bb37566ebc5cb5921dc9dc2cdb2626f04e4c5ea59e50",
+      "rulesync-darwin-x64": "94dd7144cd9eff06cbbf08794f3c507bc868e0b867342098ffb8cde2eeede791",
+      "rulesync-linux-arm64": "74ed465e0d1f0caca4abade1be712d2bb3fbcdfccb7d60509d9d5af7274afb20",
+      "rulesync-linux-x64": "45cd4e7218195da1b9827b6c595fbbb21b52d77a3eb878b69ebddf50086f3e5d",
+      "rulesync-windows-x64.exe": "c0b2b50007757cb3eadc6626d54fb2fe3e8663586d0a24ad5ba44a7b9ec10655"
+    },
+    "version": "53.1.0"
+  },
+  "history": []
+}

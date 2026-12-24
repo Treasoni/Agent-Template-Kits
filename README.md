@@ -44,7 +44,7 @@ python3 scripts/install.py init --target ../my-project --apply --yes
 
 目标目录缺失时自动创建。去掉 `--apply --yes` 可只读预览。默认启用 Codex 和 Claude Code，首次或后续初始化时加 `--with-codebuddy` 可启用第三端。仅在可信项目启用 Hooks。
 
-初始化器优先使用 PATH 中的 Rulesync 53.1.0 或已校验的缓存。缺失时仅在应用阶段下载[官方独立程序](https://github.com/dyoshikawa/rulesync/releases/tag/v53.1.0)并校验 SHA-256。可加 `--offline` 禁止下载。业务项目无需安装 Node。
+初始化器优先使用 PATH 中与版本锁一致的 Rulesync 或已校验的缓存。缺失时仅在应用阶段下载[官方独立程序](https://github.com/dyoshikawa/rulesync/releases)并校验 SHA-256。可加 `--offline` 禁止下载。业务项目无需安装 Node。
 
 在新项目根目录打开客户端。日常从 `docs/ai/tasks.md` 和 `docs/ai/progress.md` 接手任务。新克隆先运行 sync。修改 `.ai/` 后在该项目中执行以下命令。
 
@@ -70,6 +70,20 @@ python3 .ai/agent.py workflow show development T-01
 按 `.ai/guides/development.md` 逐阶段完成任务。审阅并配置 `.ai/verification.json` 后，使用 `python3 .ai/agent.py verify --run development T-01` 记录实际验证结果。单独执行 verify 可验证项目。check 仅检查配置，业务检查列表为空时 verify 返回非零。
 
 安装器在临时目录内检查差异，冲突会列出路径并阻止写入。遇到问题请查阅[详细指南](docs/USER_GUIDE.html)。
+
+### 一条命令维护 Rulesync
+
+在模板仓库中按需选择一条。省略操作默认为 check，省略 --apply 只预览。
+
+```bash
+python3 scripts/install.py rulesync check
+python3 scripts/install.py rulesync upgrade --apply
+python3 scripts/install.py rulesync rollback --apply
+```
+
+升级自动获取最新稳定版和五个平台的校验值，验证双端及三端配置后更新 `templates/starter/ai/rulesync.lock.json`。已创建的项目不会被批量改写。
+
+在独立项目中使用 `python3 .ai/agent.py rulesync` 加相同操作。旧版 Rulesync 项目先从模板执行一次 `python3 scripts/install.py update --target ../my-project --apply --yes`。项目自己升级或回退后会保持独立版本。模板更新时加 `--follow-template` 可恢复跟随。详情见[版本维护指南](docs/PORTABILITY.md)。
 
 ### 原有项目按组件安装
 

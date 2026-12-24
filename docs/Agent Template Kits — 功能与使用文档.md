@@ -186,7 +186,7 @@ python3 scripts/install.py init --target ../my-project --apply --yes
 
 目标目录缺失时自动创建。去掉 `--apply --yes` 可只读预览。默认启用 Codex 和 Claude Code，首次或后续初始化时加 `--with-codebuddy` 可启用第三端。仅在可信项目启用 Hooks。
 
-初始化器优先使用 PATH 中的 Rulesync 53.1.0 或已校验的缓存。缺失时仅在应用阶段下载[官方独立程序](https://github.com/dyoshikawa/rulesync/releases/tag/v53.1.0)并校验 SHA-256。可加 `--offline` 禁止下载。业务项目无需安装 Node。
+初始化器优先使用 PATH 中与版本锁一致的 Rulesync 或已校验的缓存。缺失时仅在应用阶段下载[官方独立程序](https://github.com/dyoshikawa/rulesync/releases)并校验 SHA-256。可加 `--offline` 禁止下载。业务项目无需安装 Node。
 
 在新项目根目录打开客户端。日常从 `docs/ai/tasks.md` 和 `docs/ai/progress.md` 接手任务。新克隆先运行 sync。修改 `.ai/` 后在该项目中执行以下命令。
 
@@ -196,6 +196,20 @@ python3 .ai/agent.py preview
 python3 .ai/agent.py sync
 python3 .ai/agent.py check
 ```
+
+### 一条命令维护 Rulesync
+
+在模板仓库中按需选择一条。省略操作默认为 check，省略 --apply 只预览。
+
+```bash
+python3 scripts/install.py rulesync check
+python3 scripts/install.py rulesync upgrade --apply
+python3 scripts/install.py rulesync rollback --apply
+```
+
+升级自动获取最新稳定版和五个平台的校验值，验证双端及三端配置后更新 `templates/starter/ai/rulesync.lock.json`。已创建的项目不会被批量改写。
+
+在独立项目中使用 `python3 .ai/agent.py rulesync` 加相同操作。旧版 Rulesync 项目先从模板执行一次 `python3 scripts/install.py update --target ../my-project --apply --yes`。项目自己升级或回退后会保持独立版本。模板更新时加 `--follow-template` 可恢复跟随。详情见[版本维护指南](PORTABILITY.md)。
 
 ### 日常协作
 
@@ -253,7 +267,7 @@ python3 .ai/agent.py workflow show development T-01
 
 - 独立程序覆盖 macOS 和 Linux 的 arm64、x64 以及 Windows x64。Windows ARM64 需预先在 PATH 提供兼容的锁定版本。用 doctor 检查本机环境。内置 Hook 根据本机解释器生成，移动目录后重新同步。
 - 上游发布新版时，先在模板分支升级锁定版本与各平台校验值，回归通过后由各业务项目选择更新时机。详见[升级、回退和扩展方法](PORTABILITY.md)。
-- 独立程序缓存于用户主目录的 `.cache/agent-template-kits/53.1.0/`。缺少可用程序时，安装预览只列出模板和客户端，实际应用前再核对生成文件。新克隆执行 sync 时也可下载。preview 和 check 不会下载。
+- 独立程序缓存于用户主目录的 `.cache/agent-template-kits/<版本>/`。缺少可用程序时，安装预览只列出模板和客户端，实际应用前再核对生成文件。新克隆执行 sync 时也可下载。preview 和 check 不会下载。
 - 将公共源、七份记忆、项目入口、rulesync.jsonc 和 `.agent-template-kits/install-state.json` 纳入版本管理。本机生成记录、客户端配置和工作流运行文件由 .gitignore 排除。保留客户端的本地扩展，移除或改名后手动核对旧文件。
 - 目标已有手写入口时保留原文。遇到同名技能、已有共享源或用户修改的生成区冲突，先比对提示路径，将应共享的调整合并到公共源，把个人内容留在标记外或单独文件，再重新预览。
 - 更新时从模板仓库执行 `python3 scripts/install.py update --target ../my-project`，核对后追加 `--apply --yes`。已填写的文档和经验保留，双方同时修改的模板文件需要手动合并。原 Python 多端同步项目继续使用自己的入口，不运行 init。

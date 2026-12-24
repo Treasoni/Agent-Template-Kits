@@ -17,3 +17,17 @@
 ```
 
 Windows PowerShell 可将 python3 替换为 py -3 或 python。共享源保留上述标准命令，sync 为两个内置 Hook 生成本机解释器和脚本路径。移动目录或更换解释器后重新同步。
+
+## Rulesync 版本维护
+
+在项目根目录按需执行其中一条命令。检查和预览不会切换版本。
+
+```bash
+python3 .ai/agent.py rulesync check
+python3 .ai/agent.py rulesync upgrade --apply
+python3 .ai/agent.py rulesync rollback --apply --offline
+```
+
+升级自动查找官方稳定版，核对五个平台的 SHA-256，缓存当前与目标程序，在临时目录验证配置。回退使用项目最近一次版本变更前的记录。缺少缓存时去掉 --offline 可下载已锁定的旧版。没有历史记录时无法回退。升级或回退后运行 check 并重载客户端。
+
+将 .ai/rulesync.lock.json 和 .agent-template-kits/install-state.json 一起提交。项目独立切换版本后，模板更新会保留该选择。需要重新采用模板版本时，从模板仓库执行 `python3 scripts/install.py update --target ../my-project --follow-template --apply --yes`。回退仅切换工具版本并重新生成当前配置，项目代码和记忆保持原样。

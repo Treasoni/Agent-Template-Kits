@@ -26,12 +26,20 @@ py -3 .ai/agent.py check
 
 ## Rulesync 升级、回退和功能扩展
 
-模板当前锁定 [Rulesync 53.1.0](https://github.com/dyoshikawa/rulesync/releases/tag/v53.1.0)。上游发版不会改变已安装项目。PATH 中已受信任的程序须符合版本要求，自动下载与缓存的独立程序还要匹配仓库中固定的 SHA-256。
+模板使用 `templates/starter/ai/rulesync.lock.json`，独立项目使用 `.ai/rulesync.lock.json`。current 记录版本和五个平台的 SHA-256，history 保存历史版本。两个入口共用同一套命令，按需执行其中一条。
 
-1. 模板维护者在独立分支查阅[上游版本说明](https://github.com/dyoshikawa/rulesync/releases)及[安装与校验说明](https://rulesync.dyoshikawa.com/getting-started/installation)。从同一个版本标签取程序与 SHA256SUMS，核实来源和每个平台的校验值。不要在运行时直接信任 latest。
-2. 修改 `templates/starter/ai/scripts/rulesync_tool.py` 中的 VERSION 与 DIGESTS。检查配置字段、生成路径、所有权标记和锁文件变化，更新文档与测试。项目适配集中在同目录的 project_sync.py。保留旧版缓存供回退。
-3. 用临时目录分别验证双端、三端的新装、旧版升级、私人设置保留、重复同步、缺网及错误校验值，再运行 `./scripts/validate.sh` 和三平台 CI。检查实际客户端能否识别规则、技能、Hook 和 MCP。
-4. 业务项目先保存当前代码和共享配置的 Git 快照，另行备份被忽略的个人设置与本机同步记录。在已验证的模板版本中执行下列命令。预览会显示版本变化，若没有目标版本的程序，客户端生成预览会延后。
+| 目的 | 模板仓库 | 已初始化的业务项目 |
+| --- | --- | --- |
+| 查看当前、最新稳定版和可回退版本 | `python3 scripts/install.py rulesync check` | `python3 .ai/agent.py rulesync check` |
+| 升级到最新稳定版 | `python3 scripts/install.py rulesync upgrade --apply` | `python3 .ai/agent.py rulesync upgrade --apply` |
+| 回退一个版本 | `python3 scripts/install.py rulesync rollback --apply` | `python3 .ai/agent.py rulesync rollback --apply` |
+
+- 默认仅预览。check 联网查询[官方发布记录](https://github.com/dyoshikawa/rulesync/releases)。check --offline 仅显示本机状态。指定稳定版可在 upgrade 后追加 `--version X.Y.Z`。upgrade 拒绝降级。
+- 升级从 GitHub 官方仓库读取同一 tag 的 SHA256SUMS，核对清单及五个二进制的 GitHub 摘要。下载到版本隔离的缓存后再次验证本机程序的 SHA-256 和版本。详见[官方校验说明](https://rulesync.dyoshikawa.com/getting-started/installation)。缺少资产、校验失败或同版本摘要变化都会阻止更新。普通 init 和 sync 始终使用锁定版本。
+- 模板升级和回退会先在临时目录演练双端与三端生成，独立项目使用自己的配置和已启用客户端。候选程序必须通过生成、一致性检查及 doctor --strict。53.0.0 的 generate 缺少 --strict，其余版本保持严格生成。失败时保留当前锁与项目文件，已校验的下载可能保留在本机缓存。
+- 回退使用 history 中最近一条记录，按当前共享源重新生成。不会撤销业务代码和记忆。没有历史时明确报错。已有缓存可加 `--offline`，缓存缺失时去掉该选项以按旧锁下载。历史只包含该项目实际切换过的版本，新项目从空历史开始。
+- 模板维护者提交版本锁前运行 `./scripts/validate.sh` 和三平台 CI。升级模板不批量修改旧项目。业务项目独立升级或回退后，将版本锁、安装记录和入口变化一起提交，保留本机设置在 Git 之外。
+- 早期 Rulesync 项目通过下方的 update 接入命令。已有独立版本会被保留，明确希望恢复跟随模板时在 update 后追加 `--follow-template`。采用旧版 Python 多端同步的项目继续沿用原有命令。
 
 ```bash
 python3 scripts/install.py update --target ../my-project
@@ -40,8 +48,6 @@ cd ../my-project
 python3 .ai/agent.py doctor
 python3 .ai/agent.py check
 ```
-
-5. 遇到回归时保留升级后的工作备份，撤回仅与升级相关的提交，恢复对应的本机设置及指纹，再用原版入口执行 preview、sync、check。核对陈旧文件归属，保留私人资源。恢复时不要覆盖后续业务改动或交接记录。
 
 项目自己的规则、技能和角色直接维护在 .ai 下。多项目通用的合并策略、路径处理和检查优先放入模板适配层。涉及上游生成器行为时，先用无私有信息的最小项目复现，向 [Rulesync Issues](https://github.com/dyoshikawa/rulesync/issues) 提交环境、命令、预期和实际输出，必要时贡献 PR。紧急修复可以在独立 fork 维护最小补丁，使用独立版本号，显式替换下载来源、平台校验值和测试，避免与官方版本混用。上游合并并发布后切回官方版本。不要直接修改缓存程序或生成的客户端副本。
 

@@ -25,6 +25,7 @@ from pathlib import Path
 
 if sys.version_info < (3, 10):
     raise SystemExit("Python 3.10+ required. On Windows try py -3.")
+sys.dont_write_bytecode = True
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -424,7 +425,8 @@ def confirm(selected: list[Profile], components: tuple[str, ...], target: Path, 
 def build_parser(profiles: dict[str, Profile]) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Detect supported agent layouts and install selected template components.",
-        epilog="New project: install.py init --target DIR. Profiles: " + ", ".join(sorted(profiles)),
+        epilog="New project: install.py init --target DIR. Manage Rulesync: install.py rulesync --help. "
+               "Profiles: " + ", ".join(sorted(profiles)),
     )
     parser.add_argument("--target", required=True, help="Existing target project directory")
     parser.add_argument("--detect", action="store_true", help="Show detected profile candidates and their evidence")
@@ -726,6 +728,9 @@ def update_main(argv: list[str] | None = None) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments[:1] == ["rulesync"]:
+        import project_starter
+        return project_starter.rulesync_main(arguments[1:])
     if arguments[:1] == ["init"]:
         import project_starter
         return project_starter.main(arguments[1:])

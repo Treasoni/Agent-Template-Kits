@@ -1,24 +1,61 @@
-"""Resolve a pinned Rulesync CLI without changing the application's dependencies."""
+"""Resolve a locked Rulesync CLI. Ordinary sync never fetches new trust data."""
 from __future__ import annotations
 
 import hashlib
+import json
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 from urllib.request import urlopen
 
-VERSION = "53.1.0"
-RELEASE = f"https://github.com/dyoshikawa/rulesync/releases/download/v{VERSION}"
-# Pin the release's SHA256SUMS here. Never obtain a new trusted digest at runtime.
-DIGESTS = {
-    "rulesync-darwin-arm64": "99190a3be725eaa82764bb37566ebc5cb5921dc9dc2cdb2626f04e4c5ea59e50",
-    "rulesync-darwin-x64": "94dd7144cd9eff06cbbf08794f3c507bc868e0b867342098ffb8cde2eeede791",
-    "rulesync-linux-arm64": "74ed465e0d1f0caca4abade1be712d2bb3fbcdfccb7d60509d9d5af7274afb20",
-    "rulesync-linux-x64": "45cd4e7218195da1b9827b6c595fbbb21b52d77a3eb878b69ebddf50086f3e5d",
-    "rulesync-windows-x64.exe": "c0b2b50007757cb3eadc6626d54fb2fe3e8663586d0a24ad5ba44a7b9ec10655",
+RELEASES = "https://github.com/dyoshikawa/rulesync/releases"
+ASSETS = {
+    "rulesync-darwin-arm64", "rulesync-darwin-x64", "rulesync-linux-arm64",
+    "rulesync-linux-x64", "rulesync-windows-x64.exe",
 }
+LOCK = ".ai/rulesync.lock.json"
+STATE = ".agent-template-kits/install-state.json"
+
+
+def version_key(version: str) -> tuple[int, ...]:
+    if not isinstance(version, str) or not re.fullmatch(r"(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}", version, re.ASCII):
+        raise ValueError("Expected a stable Rulesync version X.Y.Z")
+    return tuple(map(int, version.split(".")))
+
+
+def validate_pin(pin: dict) -> None:
+    if not isinstance(pin, dict) or set(pin) != {"version", "digests"}:
+        raise ValueError("Invalid Rulesync pin")
+    version_key(pin["version"])
+    sums = pin["digests"]
+    if (not isinstance(sums, dict) or set(sums) != ASSETS
+            or not all(isinstance(s, str) and re.fullmatch("[0-9a-f]{64}", s) for s in sums.values())):
+        raise ValueError("Expected a SHA-256 for each supported Rulesync binary")
+
+
+def parse_lock(data: bytes) -> dict:
+    lock = json.loads(data)
+    if (not isinstance(lock, dict) or set(lock) != {"current", "history"}
+            or not isinstance(lock["history"], list)):
+        raise ValueError("Invalid Rulesync lock")
+    for pin in [lock["current"], *lock["history"]]:
+        validate_pin(pin)
+    return lock
+
+
+LOCK_PATH = Path(__file__).resolve().parents[1] / "rulesync.lock.json"
+try:
+    if LOCK_PATH.is_symlink():
+        raise ValueError("refusing symlink")
+    LOCK_DATA = parse_lock(LOCK_PATH.read_bytes())
+except (ValueError, OSError) as error:
+    raise SystemExit(f"[ERROR] rulesync.lock.json: {error}") from None
+CURRENT = LOCK_DATA["current"]
+VERSION = CURRENT["version"]
+DIGESTS = CURRENT["digests"]
 
 
 def asset_name() -> str:
@@ -37,36 +74,40 @@ def verify(path: Path, expected: str) -> None:
         raise ValueError(f"Rulesync SHA-256 mismatch: {path.name}")
 
 
-def resolve(download: bool) -> str:
-    program = shutil.which("rulesync")
-    if program:
-        try:
-            result = subprocess.run([program, "--version"], capture_output=True, timeout=15)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-        else:
-            if result.returncode == 0 and result.stdout.strip().lstrip(b"v") == VERSION.encode():
-                return str(Path(program).absolute())
+def matches(program: str, version: str) -> bool:
+    try:
+        result = subprocess.run([program, "--version"], capture_output=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0 and result.stdout.strip().removeprefix(b"v") == version.encode()
+
+
+def resolve(download: bool, pin: dict = CURRENT, *, standalone: bool = False) -> str:
+    version = pin["version"]
+    program = None if standalone else shutil.which("rulesync")
+    if program and matches(program, version):
+        return str(Path(program).absolute())
 
     name = asset_name()
-    cache = Path.home() / ".cache" / "agent-template-kits" / VERSION
+    cache = Path.home() / ".cache" / "agent-template-kits" / version
     binary = cache / name
-    if name not in DIGESTS:
-        raise ValueError(f"No pinned download for {name}. Provide a compatible Rulesync {VERSION} on PATH.")
-    if binary.is_symlink():
+    if name not in pin["digests"]:
+        raise ValueError(f"No pinned download for {name}. Provide a compatible Rulesync {version} on PATH.")
+    if cache.is_symlink() or binary.is_symlink():
         raise ValueError(f"Unexpected cache symlink: {binary}")
     if binary.is_file():
-        verify(binary, DIGESTS[name])
+        verify(binary, pin["digests"][name])
         return str(binary)
     if not download:
-        raise FileNotFoundError(f"Rulesync {VERSION} missing. Run init --apply or agent.py sync first.")
+        raise FileNotFoundError(f"Rulesync {version} missing. Run init --apply or agent.py sync first.")
     cache.mkdir(parents=True, exist_ok=True)
-    print(f"Downloading {name} (Rulesync {VERSION})")
+    print(f"Downloading {name} (Rulesync {version})")
     with tempfile.TemporaryDirectory(dir=cache) as folder:
         temporary = Path(folder) / name
-        with urlopen(f"{RELEASE}/{name}", timeout=60) as response, temporary.open("xb") as out:
+        url = f"{RELEASES}/download/v{version}/{name}"
+        with urlopen(url, timeout=60) as response, temporary.open("xb") as out:
             shutil.copyfileobj(response, out)
-        verify(temporary, DIGESTS[name])
+        verify(temporary, pin["digests"][name])
         temporary.chmod(0o755)
         temporary.replace(binary)
     return str(binary)

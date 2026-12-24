@@ -11,6 +11,7 @@ from pathlib import Path
 
 from project_files import Project, digest, encode, normalized, safe_path
 from project_workflow import health
+from rulesync_tool import LOCK, parse_lock
 from starter_checks import SECTIONS, memory, source_files, workflows
 from verification import commands
 from workflow_state import routing
@@ -227,7 +228,12 @@ def generate(project: Project, tool: str, action: str, targets: list[str]) -> li
             newline = b"\r\n" if b"\r\n" in body else b"\n"
             project.put(name, body + newline + BEGIN + newline + END + newline)
     stage = project.stage
-    command = [tool, "generate", "--strict"]
+    # generate --strict first appeared in 53.1.0. Never retry a failing
+    # generation with weaker options. Only the known previous CLI omits it.
+    version = parse_lock((stage / LOCK).read_bytes())["current"]["version"]
+    command = [tool, "generate"]
+    if version != "53.0.0":
+        command.append("--strict")
     hooks = stage / ".ai/hooks.jsonc"
     shared = hooks.read_bytes() if hooks.is_file() else None
     replacements = local_hooks(project)

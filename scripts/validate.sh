@@ -53,6 +53,7 @@ log "python syntax"
   templates/starter/ai/scripts/verification.py \
   skills/workflow-todo-state/scripts/workflow_state.py \
   templates/starter/ai/scripts/rulesync_tool.py \
+  templates/starter/ai/scripts/rulesync_updates.py \
   templates/starter/ai/scripts/starter_checks.py \
   templates/starter/ai/hooks/post_conversation.py \
   scripts/profile_contract.py \
