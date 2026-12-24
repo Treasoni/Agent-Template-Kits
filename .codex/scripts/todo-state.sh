@@ -19,6 +19,10 @@ if [ "$#" -lt 3 ]; then
 fi
 
 TODO_FILE="$1"
+# Native Python passes Windows paths. MSYS tools need one consistent drive path.
+if command -v cygpath >/dev/null 2>&1; then
+  TODO_FILE="$(cygpath -u -- "$TODO_FILE")"
+fi
 ACTION="$2"
 PHASE="$3"
 REASON="${4:-}"
@@ -134,6 +138,19 @@ set_recovery_state() {
   set_frontmatter_key "blocked_reason" "$(yaml_quote "$blocked_reason")"
 }
 
+# Perl in-place edits can create a temporary file on the checkout drive.
+# Stream through a sibling of the state file even if the caller is on another drive.
+edit_state() {
+  local tmp
+  tmp="$(mktemp "${TODO_FILE}.XXXXXX")"
+  if perl -0pe "$1" < "$TODO_FILE" > "$tmp" && mv -- "$tmp" "$TODO_FILE"; then
+    return 0
+  fi
+  rm -f -- "$tmp"
+  echo "todo-state: could not update $TODO_FILE" >&2
+  return 1
+}
+
 set_visible_current_phase() {
   local current_phase="$1"
   local label="$current_phase"
@@ -143,17 +160,17 @@ set_visible_current_phase() {
     done) label="完成" ;;
   esac
 
-  LABEL="$label" perl -0pi -e 's/(^> 当前阶段：).*$/$1$ENV{LABEL}/m' "$TODO_FILE"
+  LABEL="$label" edit_state 's/(^> 当前阶段：).*$/$1$ENV{LABEL}/m'
 }
 
 replace_phase_status() {
   local label="$1"
-  PHASE="$PHASE" LABEL="$label" perl -0pi -e '
+  PHASE="$PHASE" LABEL="$label" edit_state '
     my $phase = $ENV{PHASE};
     my $label = $ENV{LABEL};
     my $changed = s/(^> \[\Q$phase\E\] ).*$/$1$label/m;
     die "todo-state: could not update phase line\n" unless $changed;
-  ' "$TODO_FILE"
+  '
 }
 
 phase_has_status() {
@@ -242,10 +259,10 @@ append_exception_record() {
   local handling="$2"
   issue="${issue//|//}"
   handling="${handling//|//}"
-  NOW="$NOW" PHASE="$PHASE" ISSUE="$issue" HANDLING="$handling" perl -0pi -e '
+  NOW="$NOW" PHASE="$PHASE" ISSUE="$issue" HANDLING="$handling" edit_state '
     my $row = "| $ENV{NOW} | $ENV{PHASE} | $ENV{ISSUE} | $ENV{HANDLING} |\n";
     s/(## 异常记录\n\n\|[^\n]*\n\|[^\n]*\n)/$1$row/s;
-  ' "$TODO_FILE"
+  '
 }
 
 ensure_exception_table() {
@@ -320,7 +337,7 @@ case "$ACTION" in
 esac
 
 if [ "$TODO_FILE" != "$original_state" ]; then
-  perl -pi -e 's/\r?\n/\r\n/g' "$TODO_FILE"
+  edit_state 's/\r?\n/\r\n/g'
   mv "$TODO_FILE" "$original_state"
   trap - EXIT
 fi

@@ -534,6 +534,22 @@ class RefactorRegressionTests(unittest.TestCase):
             run(RUN_BASH, script, str(state), "complete", "P2")
             self.assertIn("current_status: complete", state.read_text(encoding="utf-8"))
 
+    def test_workflow_updates_external_state_with_spaces_and_exception_rows(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="workflow state ") as directory:
+            state = Path(directory) / "task 01.md"
+            source = ROOT / "skills/workflow-todo-state/references/basic-state-template.md"
+            state.write_bytes(source.read_bytes())
+            cmd = (RUN_BASH, "skills/workflow-todo-state/scripts/todo-state.sh", str(state))
+            for args in (("start", "P0"), ("block", "P0", "waiting for review"),
+                         ("start", "P0"), ("complete", "P0"), ("skip", "P1", "already covered")):
+                completed = run(*cmd, *args, check=False)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+            content = state.read_text(encoding="utf-8")
+            self.assertIn("waiting for review", content)
+            self.assertIn("already covered", content)
+            self.assertIn("current_phase: P2", content)
+            self.assertEqual(list(state.parent.iterdir()), [state])
+
     def test_crlf_workflow_preserves_line_endings_and_gate(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory) / "state.md"
