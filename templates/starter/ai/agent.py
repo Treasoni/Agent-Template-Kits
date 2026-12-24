@@ -40,7 +40,7 @@ import rulesync_updates
 from verification import verify
 
 
-def sync(action: str, offline: bool) -> None:
+def sync(action: str, offline: bool, prune: bool = False) -> None:
     apply = action == "sync"
     scripts = {
         "registry": AI / "scripts/sync_skill_registry.py",
@@ -50,7 +50,7 @@ def sync(action: str, offline: bool) -> None:
         project = Project(ROOT, Path(scratch).resolve())
         load_sources(project)
         tool = resolve(download=apply and not offline)
-        prepare(project, tool, action, scripts)
+        prepare(project, tool, action, scripts, prune=prune)
         changes = project.finish(apply, DIRECTORIES)
         if changes and action == "check":
             raise ValueError("Generated files out of date. Run .ai/agent.py preview.")
@@ -112,6 +112,8 @@ def main() -> None:
     for name in ("preview", "sync", "check", "doctor", "verify"):
         command = actions.add_parser(name)
         command.add_argument("--offline", action="store_true", help="Never download Rulesync")
+        if name in ("preview", "sync"):
+            command.add_argument("--prune", action="store_true", help="Retire unchanged managed resources")
         if name == "verify":
             command.add_argument("--run", nargs=2, metavar=("WORKFLOW", "TASK"), help="Record the quality gate")
     workflow_cli = actions.add_parser("workflow")
@@ -136,7 +138,7 @@ def main() -> None:
     elif args.action == "verify":
         verify_project(args.run)
     else:
-        sync(args.action, args.offline)
+        sync(args.action, args.offline, getattr(args, "prune", False))
 
 
 if __name__ == "__main__":

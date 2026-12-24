@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from managed_settings import HOOKS, MCP, merge_hooks, merge_servers, retire
 from project_files import Project, digest, encode, normalized, safe_path
 from project_workflow import health
 from rulesync_tool import LOCK, parse_lock
@@ -113,50 +114,6 @@ def includes(old: object, new: object) -> bool:
     return old == new
 
 
-def check_codex_mcp(old: bytes, new: bytes, known: dict[str, str]) -> None:
-    try:
-        import tomllib
-    except ImportError:
-        from _vendor import tomli as tomllib
-    before = tomllib.loads(old.decode())
-    after = tomllib.loads(new.decode())
-    previous = before.pop("mcp_servers", {})
-    desired = after.pop("mcp_servers", {})
-    if not includes(before, after) or not previous.keys() <= desired.keys():
-        raise ValueError("[CONFLICT] .codex/config.toml")
-    for key, value in desired.items():
-        if key in previous and previous[key] == value:
-            continue
-        owner = f".codex/config.toml#{key}"
-        if key in previous and digest(encode(previous[key])) != known.get(owner):
-            raise ValueError(f"[CONFLICT] .codex/config.toml: server {key}")
-        known[owner] = digest(encode(value))
-
-
-def merge_mcp(project: Project, known: dict[str, str]) -> None:
-    """Claude and CodeBuddy share this file. Keep unrelated settings and servers."""
-    name = ".mcp.json"
-    path = project.stage / name
-    if not path.is_file():
-        return
-    original = project.original_bytes(name)
-    existing = json.loads(original if original is not None else b"{}")
-    generated = json.loads(path.read_bytes())
-    if not isinstance(existing, dict) or not isinstance(existing.get("mcpServers", {}), dict):
-        raise ValueError(f"[CONFLICT] {name}")
-    merged = existing.copy()
-    servers = dict(existing.get("mcpServers", {}))
-    for key, value in generated["mcpServers"].items():
-        owner = f"{name}#{key}"
-        if key in servers and servers[key] != value and digest(encode(servers[key])) != known.get(owner):
-            raise ValueError(f"[CONFLICT] {name}: server {key}")
-        servers[key] = value
-        known[owner] = digest(encode(value))
-    if servers or original is None:
-        merged["mcpServers"] = servers
-    project.put(name, original if original is not None and existing == merged else encode(merged))
-
-
 def block(body: bytes, name: str) -> bytes:
     if body.count(BEGIN) != 1 or body.count(END) != 1 or body.index(BEGIN) > body.index(END):
         raise ValueError(f"[CONFLICT] {name}: invalid Rulesync markers")
@@ -186,46 +143,7 @@ def local_hooks(project: Project) -> dict[str, str]:
     return replacements
 
 
-def preserve_hooks(name: str, before: bytes, after: bytes, known: dict[str, str],
-                   replacements: dict[str, str]) -> bytes:
-    """Account for relocated built-ins. CodeBuddy lacks an ownership lock for its hooks."""
-    old, new = json.loads(before), json.loads(after)
-    if not isinstance(old, dict) or not isinstance(new, dict) or not isinstance(old.get("hooks", {}), dict):
-        raise ValueError(f"[CONFLICT] {name}: invalid settings")
-    if name == ".codebuddy/settings.json":
-        for key, value in old.items():
-            if key != "hooks":
-                new.setdefault(key, value)
-    for event, groups in old.get("hooks", {}).items():
-        if not isinstance(groups, list):
-            raise ValueError(f"[CONFLICT] {name}: invalid event")
-        generated = new.setdefault("hooks", {}).setdefault(event, [])
-        for group in groups:
-            if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
-                raise ValueError(f"[CONFLICT] {name}: invalid hook group")
-            for hook in group["hooks"]:
-                if not isinstance(hook, dict) or hook.get("type") != "command" or name not in known:
-                    continue
-                command = hook.get("command", "")
-                for script, replacement in replacements.items():
-                    legacy = f"python3 .ai/hooks/{script}"
-                    fingerprint = known.get(f"hook:{script}", digest(legacy.encode()))
-                    if isinstance(command, str) and digest(command.encode()) == fingerprint:
-                        hook["command"] = replacement
-            if name == ".codebuddy/settings.json" and not includes([group], generated):
-                # Reattach only omitted commands under the same matcher, once.
-                attrs = {k: v for k, v in group.items() if k != "hooks"}
-                match = next((g for g in generated if {k: v for k, v in g.items() if k != "hooks"} == attrs), None)
-                if match is None:
-                    generated.append(group)
-                else:
-                    match["hooks"].extend(h for h in group["hooks"] if h not in match["hooks"])
-    if not includes(old, new) and digest(before) != known.get(name):
-        raise ValueError(f"[CONFLICT] {name}")
-    return after if new == json.loads(after) else encode(new)
-
-
-def generate(project: Project, tool: str, action: str, targets: list[str]) -> list[str]:
+def generate(project: Project, tool: str, action: str, targets: list[str], prune: bool) -> list[str]:
     entries = [CLIENTS[t][0] for t in targets]
     settings = set()
     for client in targets:
@@ -236,8 +154,6 @@ def generate(project: Project, tool: str, action: str, targets: list[str]) -> li
             settings.update((".mcp.json", f"{directory}/settings.json"))
         settings.add(f"{directory}/.rulesync-hooks-lock.json")
     existing = set(project.files())
-    for name in sorted(settings - {".mcp.json"}):
-        project.copy(name)
     for name in entries:
         body = project.original_bytes(name)
         if body and (BEGIN in body or END in body):
@@ -265,21 +181,40 @@ def generate(project: Project, tool: str, action: str, targets: list[str]) -> li
     known = json.loads(project.original_bytes(LOCAL) or b"{}")
     if not isinstance(known, dict):
         raise ValueError(f"Invalid {LOCAL}")
-    merge_mcp(project, known)
+    for name in (*MCP, *HOOKS):
+        if name not in settings and name not in known and not any(k.startswith(name + "#") for k in known):
+            continue
+        settings.add(name)
+        if name in MCP:
+            merge_servers(project, name, known, action, prune)
+        else:
+            merge_hooks(project, name, known, replacements, action, prune)
+    known["schema:hooks"] = "2"
     conflicts = []
     outputs = set(project.files()) - existing
-    # A removed skill can remain active in a client. Flag it without removing
-    # any files or treating an unrelated local skill as a managed output.
     prefixes = tuple(prefix for _, directory, skills in CLIENTS.values()
                      for prefix in (skills + "/", directory + "/agents/"))
+    locks = {directory + "/.rulesync-hooks-lock.json" for _, directory, _ in CLIENTS.values()}
     for name in sorted(set(known) - outputs):
-        if name.startswith(prefixes):
-            if project.original_bytes(name) is not None:
-                if action == "check":
-                    raise ValueError(f"[STALE] {name}: check ownership before manual cleanup")
-                print(f"[STALE] {name}: retained for manual review")
-            else:
-                del known[name]
+        if name in {entry for entry, _, _ in CLIENTS.values()}:
+            old = project.original_bytes(name)
+            if old and BEGIN in old:
+                marker = block(old, name)
+                if not retire(name, digest(marker) == known[name], action, prune):
+                    continue
+                content = old[:old.index(BEGIN)] + old[old.index(END) + len(END):]
+                if content.strip():
+                    project.put(name, content)
+                else:
+                    project.remove(name)
+            del known[name]
+        elif name.startswith(prefixes) or name in locks:
+            old = project.original_bytes(name)
+            if old is not None:
+                if not retire(name, digest(normalized(name, old)) == known[name], action, prune):
+                    continue
+                project.remove(name)
+            del known[name]
     for name in sorted(outputs):
         if name not in entries and name not in settings and not any(
             name.startswith((folder + "/", skills + "/")) for _, folder, skills in CLIENTS.values()
@@ -292,16 +227,9 @@ def generate(project: Project, tool: str, action: str, targets: list[str]) -> li
         if name in entries:
             after = block(after, name)
             before = block(before, name) if before and BEGIN in before else None
-        if name == ".mcp.json":
+        if name in MCP or name in HOOKS:
             continue
-        if name == ".codex/config.toml":
-            check_codex_mcp(before or b"", after, known)
-            continue
-        if before is not None and before != after and name in (
-                ".claude/settings.json", ".codex/hooks.json", ".codebuddy/settings.json"):
-            after = preserve_hooks(name, before, after, known, replacements)
-            project.put(name, after)
-            known[name] = digest(after)
+        if before == after and name.startswith(prefixes) and name not in known:
             continue
         if before is not None and before != after and digest(before) != known.get(name):
             if name not in settings or not includes(json.loads(before), json.loads(after)):
@@ -316,18 +244,23 @@ def generate(project: Project, tool: str, action: str, targets: list[str]) -> li
     return entries
 
 
-def prepare(project: Project, tool: str, action: str, scripts: dict[str, Path]) -> None:
+def prepare(project: Project, tool: str, action: str, scripts: dict[str, Path], *, prune: bool = False) -> None:
     stage = project.stage
     source_files(stage)
     targets = configuration(stage)
-    protect_local_settings(project.root, targets)
+    previous = json.loads(project.original_bytes(LOCAL) or b"{}")
+    if not isinstance(previous, dict):
+        raise ValueError(f"Invalid {LOCAL}")
+    protected = [t for t, (_, folder, _) in CLIENTS.items()
+                 if t in targets or any(k.startswith(folder + "/") for k in previous)]
+    protect_local_settings(project.root, protected)
     problems = workflows(stage)
     if problems:
         raise ValueError("\n".join(problems))
     health(project.root, stage / ".ai")
     commands(stage)
     indexes(stage, action, scripts)
-    entries = generate(project, tool, action, targets)
+    entries = generate(project, tool, action, targets, prune)
     problems = memory(stage, entries, project.root)
     if problems:
         raise ValueError("\n".join(problems))
