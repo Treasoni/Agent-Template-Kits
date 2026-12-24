@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import re
 import stat
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from project_files import atomic, read, safe_path
+from verification import fingerprint
 from workflow_state import State, fields
 
 RUNS = "workspace/workflow-runs"
@@ -47,6 +48,8 @@ class Run:
         if (pattern.get("workflow_id") != workflow or not name.startswith(RUNS + "/")
                 or not re.fullmatch(r"[\w.-]*\{task\}[\w.-]*\.workflow\.md", name[len(RUNS)+1:])):
             raise ValueError("Invalid workflow or state_file_pattern")
+        self.root = root
+        self.gate_phase = {"release": "P2", "development": "P3"}.get(workflow)
         self.path = safe_path(root, name.replace("{task}", task))
         if create and not self.path.exists():
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -67,10 +70,28 @@ class Run:
         atomic(self.path, data, stat.S_IMODE(self.path.stat().st_mode))
         self.before, self.state = data, state
 
-    def gate(self, status: str, message: str) -> None:
+    def require_evidence(self, operation: str, phase: str) -> None:
+        state = self.state
+        if operation == "block" or phase != state.current or phase not in state.phases:
+            return
+        gate = self.gate_phase or state.last
+        phases = list(state.phases)
+        if gate not in phases:
+            raise ValueError(f"Missing verification phase {gate}")
+        if phases.index(phase) < phases.index(gate) or (phase == gate and operation == "start"):
+            return
+        state.require_gate()
+        if state.meta["quality_gate"] == "waived":
+            return
+        if state.meta.get("verified_inputs") != fingerprint(self.root):
+            raise ValueError("Stale verification evidence. Repeat verify --run for this task.")
+
+    def gate(self, status: str, message: str, evidence: str = "") -> None:
         if self.state.current == "done":
             raise ValueError("cannot verify a completed run")
         self.state.set("quality_gate", status)
+        self.state.set("verified_inputs", evidence)
+        self.state.set("verified_at", datetime.now(timezone.utc).isoformat(timespec="seconds") if evidence else "")
         if message:
             self.state.body += f"\n- {date.today()} verify {status} — {message}\n"
         self.save(self.state.render())

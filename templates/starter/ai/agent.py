@@ -37,7 +37,7 @@ from project_sync import DIRECTORIES, load_sources, prepare
 from project_workflow import Run
 from rulesync_tool import VERSION, asset_name, resolve
 import rulesync_updates
-from verification import verify
+from verification import fingerprint, record_failure, verify
 
 
 def sync(action: str, offline: bool, prune: bool = False) -> None:
@@ -76,13 +76,13 @@ def workflow(args: argparse.Namespace) -> None:
         print(run.before.decode())
         return
     state = run.state
-    if args.operation == "complete" and args.phase == state.last:
-        if state.meta.get("quality_gate") != "waived":
-            if args.workflow == "shared-assets":
-                sync("check", True)
-                state.set("quality_gate", "passed")
-            elif state.meta.get("quality_gate") != "passed":
-                raise ValueError(f"Run verify --run {args.workflow} {args.task} before final completion")
+    if args.workflow == "shared-assets":
+        if (args.operation == "complete" and args.phase == state.last
+                and state.meta.get("quality_gate") != "waived"):
+            sync("check", True)
+            state.set("quality_gate", "passed")
+    else:
+        run.require_evidence(args.operation, args.phase)
     run.save(state.transition(args.operation, args.phase, args.reason))
     print(run.path.name, run.state.current, run.state.meta["current_status"])
 
@@ -93,14 +93,18 @@ def verify_project(target: list[str] | None) -> None:
         run.gate("pending", "")
     try:
         sync("check", True)
+        evidence = fingerprint(ROOT) if run else ""
         passed = verify(ROOT)
+        if run and fingerprint(ROOT) != evidence:
+            raise ValueError("Verification inputs changed during checks. Review changes and verify again.")
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        record_failure(ROOT)
         if run:
             message = str(exc).splitlines()[0]
             run.gate("failed", message if message.startswith("[FAIL]") else "检查未通过，请核对终端输出。")
         raise
     if run:
-        run.gate("passed", ", ".join(passed))
+        run.gate("passed", ", ".join(passed), evidence)
     print(f"[OK] verify ({len(passed)} checks)")
 
 

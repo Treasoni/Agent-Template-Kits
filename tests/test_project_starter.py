@@ -428,23 +428,29 @@ class StarterTests(unittest.TestCase):
         self.assertEqual(files(self.project), before)
         self.cli("workflow", "complete", *run, "P0", ok=False)
         self.cli("workflow", "open", "release", "../outside", ok=False)
-        for i in range(6):
+        for i in range(4):
             self.cli("workflow", "start", *run, f"P{i}")
-            if i < 5:
+            if i < 3:
                 self.cli("workflow", "complete", *run, f"P{i}")
-        self.cli("workflow", "skip", *run, "P5", "no", ok=False)
+        self.cli("workflow", "skip", *run, "P3", "no", ok=False)
         self.assertIn("No checks configured", self.cli("verify", "--run", *run, ok=False))
-        self.cli("workflow", "complete", *run, "P5", ok=False)
-        self.write("proof.py", "from pathlib import Path\nPath('proof.txt').write_text('verified')\n")
+        self.cli("workflow", "complete", *run, "P3", ok=False)
+        self.write("proof.py", "from pathlib import Path\nPath('build').mkdir(exist_ok=True)\n"
+                   "Path('build/proof.txt').write_text('verified')\n")
         config = ".ai/verification.json"
         self.write(config, json.dumps({"checks": [{"name": "suite", "command": ["python", "proof.py"]}]}))
         self.agent("check")
         self.agent("preview")
         self.agent("sync")
         self.init("--apply", "--yes")
-        self.assertFalse((self.project / "proof.txt").exists())
+        self.assertFalse((self.project / "build/proof.txt").exists())
         self.cli("verify", "--run", *run)
-        self.assertTrue((self.project / "proof.txt").exists())
+        self.assertTrue((self.project / "build/proof.txt").exists())
+        self.cli("workflow", "complete", *run, "P3")
+        self.cli("workflow", "start", *run, "P4")
+        self.cli("workflow", "complete", *run, "P4")
+        self.cli("workflow", "start", *run, "P5")
+        self.cli("workflow", "skip", *run, "P5", "no", ok=False)
         for argv in (["python", "-c", "raise SystemExit(7)"], ["missing-atk-command"]):
             self.write(config, json.dumps({"checks": [{"name": "build", "command": argv}]}))
             self.assertIn("[FAIL] build", self.cli("verify", "--run", *run, ok=False))
@@ -635,3 +641,44 @@ p.finish(True)
         self.assertEqual((self.project / "CODEBUDDY.md").read_text().strip(), "# private")
         self.assertFalse((self.project / ".codebuddy/skills/digest/SKILL.md").exists())
         self.assertNotIn(b"read_learnings", (self.project / ".codebuddy/settings.json").read_bytes())
+
+    def test_release_requires_current_proof_before_execution(self) -> None:
+        self.require_cli()
+        self.init("--apply", "--yes")
+        if shutil.which("git"):
+            subprocess.run(["git", "init", "--quiet"], cwd=self.project, check=True)
+        run = ("release", "v2")
+        self.cli("workflow", "open", *run)
+        for i in range(3):
+            self.cli("workflow", "start", *run, f"P{i}")
+            if i < 2:
+                self.cli("workflow", "complete", *run, f"P{i}")
+        config = ".ai/verification.json"
+        self.write(config, '{"checks":[{"name":"test","command":["python","-c","exit(3)"]}]}')
+        self.cli("verify", "--run", *run, ok=False)
+        self.cli("workflow", "complete", *run, "P2", ok=False)
+        self.cli("workflow", "skip", *run, "P2", "no", ok=False)
+        self.cli("workflow", "start", *run, "P3", ok=False)
+        source = self.write("src/app.py", "pass\n")
+        check = '{"checks":[{"name":"test","command":["python","src/app.py"]}]}'
+        self.write(config, check)
+        self.cli("verify", "--run", *run)
+        self.write(config, '{"checks":[]}')
+        self.assertIn("Stale", self.cli("workflow", "complete", *run, "P2", ok=False))
+        self.write(config, check)
+        self.cli("workflow", "complete", *run, "P2")
+        source.write_bytes(b"raise SystemExit(1)\n")
+        self.assertIn("Stale", self.cli("workflow", "start", *run, "P3", ok=False))
+        self.agent("verify", ok=False)
+        source.write_bytes(b"pass\n")
+        self.assertIn("Stale", self.cli("workflow", "start", *run, "P3", ok=False))
+        self.cli("verify", "--run", *run)
+        self.cli("workflow", "start", *run, "P3")
+        self.cli("workflow", "block", *run, "P3", "waiting")
+        self.write("src/extra.py", "pass\n")
+        self.cli("workflow", "start", *run, "P3", ok=False)
+        self.cli("verify", "--run", *run)
+        self.cli("workflow", "start", *run, "P3")
+        progress = self.project / "docs/ai/progress.md"
+        progress.write_bytes(progress.read_bytes() + b"\nHandoff.\n")
+        self.assertIn("done complete", self.cli("workflow", "complete", *run, "P3"))
