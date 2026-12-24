@@ -47,6 +47,8 @@ log "python syntax"
   scripts/install.py \
   scripts/project_starter.py \
   templates/starter/ai/agent.py \
+  templates/starter/ai/scripts/jsonc.py \
+  templates/starter/ai/scripts/managed_settings.py \
   templates/starter/ai/scripts/project_files.py \
   templates/starter/ai/scripts/project_sync.py \
   templates/starter/ai/scripts/project_workflow.py \

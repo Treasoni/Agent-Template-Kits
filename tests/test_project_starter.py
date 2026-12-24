@@ -60,6 +60,8 @@ class StarterTests(unittest.TestCase):
         try:
             tool.resolve(download=False)
         except FileNotFoundError:
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                self.fail("CI must provision the verified Rulesync cache before starter tests")
             self.skipTest(f"Install Rulesync {tool.VERSION} or populate its verified cache")
 
     def test_read_only_preview_and_legacy_mode(self) -> None:

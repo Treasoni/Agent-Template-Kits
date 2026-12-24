@@ -2,8 +2,9 @@ name: Validate
 
 on:
   pull_request:
+  workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'codex/**']
 
 permissions:
   contents: read
@@ -16,6 +17,8 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.10", "3.x"]
     runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -86,6 +89,12 @@ jobs:
           $starter = Join-Path $env:RUNNER_TEMP "starter 项目"
           python scripts/install.py init --target $starter --with-codebuddy --apply --yes
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python "$starter/.ai/agent.py" preview --prune --offline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python "$starter/.ai/agent.py" sync --prune --offline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python "$starter/.ai/agent.py" recover
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python "$starter/.ai/agent.py" check --offline
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Exercise native Windows development without Git Bash or Perl
@@ -113,6 +122,16 @@ jobs:
           '{"checks":[{"name":"smoke","command":["python","--version"]}]}' | Set-Content .ai/verification.json -Encoding utf8
           Invoke-Starter verify --run development T-01
           Invoke-Starter workflow show development T-01
+          Invoke-Starter workflow open release R-01
+          foreach ($phase in @("P0", "P1")) {
+            Invoke-Starter workflow start release R-01 $phase
+            Invoke-Starter workflow complete release R-01 $phase
+          }
+          Invoke-Starter workflow start release R-01 P2
+          Invoke-Starter verify --run release R-01
+          Invoke-Starter workflow complete release R-01 P2
+          Invoke-Starter workflow start release R-01 P3
+          Invoke-Starter workflow complete release R-01 P3
       - name: Run project validation
         shell: bash
         run: bash scripts/validate.sh

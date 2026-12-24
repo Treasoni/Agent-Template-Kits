@@ -4,11 +4,6 @@ from __future__ import annotations
 import json
 import re
 
-try:
-    import tomllib
-except ImportError:
-    from _vendor import tomli as tomllib
-
 from project_files import Project, digest, encode, normalized, read, safe_path
 
 MCP = {".codex/config.toml": "mcp_servers", ".mcp.json": "mcpServers"}
@@ -37,6 +32,11 @@ def toml_sections(text: str, keys: set[str], keep: bool) -> str:
 
 
 def merge_servers(project: Project, name: str, known: dict[str, str], action: str, prune: bool) -> None:
+    try:
+        import tomllib
+    except ImportError:
+        from _vendor import tomli as tomllib
+
     key = MCP[name]
     original = project.original_bytes(name)
     output = read(safe_path(project.stage, name))
