@@ -36,6 +36,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from bash_runtime import find_bash  # noqa: E402
 from profile_contract import PATH_FIELDS, ProfileContract as Profile, load_profiles as load_profile_contracts  # noqa: E402
 
 COMPONENTS = ("self-learning", "env", "prompt-cache", "workflow", "manifest-platform", "registry", "multi-agent-sync")
@@ -108,19 +109,6 @@ def detect_profiles(target: Path, profiles: dict[str, Profile]) -> list[tuple[Pr
             matches.append((profile, score, evidence))
 
     return sorted(matches, key=lambda item: (-item[1], item[0].name))
-
-
-def find_bash() -> str | None:
-    """Find Bash, including the standard Git for Windows locations."""
-    if bash := shutil.which("bash"):
-        return bash
-    if os.name != "nt":
-        return None
-
-    roots = [os.environ.get("ProgramFiles", ""), os.environ.get("ProgramW6432", "")]
-    roots.extend([os.environ.get("ProgramFiles(x86)", ""), "C:\\Program Files", "C:\\Program Files (x86)"])
-    candidates = [Path(root) / "Git" / "bin" / "bash.exe" for root in roots if root]
-    return next((str(path) for path in candidates if path.is_file()), None)
 
 
 def format_command(command: list[str]) -> str:

@@ -8,11 +8,16 @@ import tempfile
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from bash_runtime import find_bash
+
+RUN_BASH = find_bash() or "bash"
 RUN_PYTHON = sys.executable
-HOOK_PYTHON = "python.exe" if os.name == "nt" else "python3"
+HOOK_PYTHON = Path(RUN_PYTHON).name if os.name == "nt" else "python3"
 
 
 def run(*args: str, cwd: Path = ROOT, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -27,6 +32,21 @@ def run(*args: str, cwd: Path = ROOT, check: bool = True) -> subprocess.Complete
 
 
 class RefactorRegressionTests(unittest.TestCase):
+    def test_windows_bash_resolution_avoids_system32_wsl_launcher(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shell = root / "Portable Git/bin/bash.exe"
+            shell.parent.mkdir(parents=True)
+            shell.touch()
+            binaries = {"bash": str(root / "System32/bash.exe"), "git.exe": str(root / "Portable Git/cmd/git.exe")}
+            with patch.object(sys, "platform", "win32"), patch("shutil.which", side_effect=binaries.get), \
+                    patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(find_bash(), str(shell))
+                shell.unlink()
+                self.assertIsNone(find_bash())
+                binaries["bash"] = str(root / "Other Git/usr/bin/bash.exe")
+                self.assertEqual(find_bash(), binaries["bash"])
+
     def test_ci_runs_python_agent_sync_checks_across_existing_os_matrix(self) -> None:
         workflow = (ROOT / ".github/workflows/validate.yml").read_text(encoding="utf-8")
 
@@ -248,7 +268,7 @@ class RefactorRegressionTests(unittest.TestCase):
                     self.assertIn(skill, registry)
 
                 run(
-                    "bash",
+                    RUN_BASH,
                     str(skills_dir / "prompt-cache-optimizer/scripts/prompt-cache-bootstrap.sh"),
                     "--check",
                     "--platform",
@@ -266,7 +286,7 @@ class RefactorRegressionTests(unittest.TestCase):
                     "--dry-run",
                 )
                 run(
-                    "bash",
+                    RUN_BASH,
                     str(skills_dir / "workflow-todo-state/scripts/install.sh"),
                     str(target),
                     "--profile",
@@ -299,7 +319,7 @@ class RefactorRegressionTests(unittest.TestCase):
             self.assertTrue((target / ".github/instructions/common/skill-invocation.md").is_file())
 
             run(
-                "bash",
+                RUN_BASH,
                 "templates/cache/prompt-cache-bootstrap.sh",
                 "--apply",
                 "--platform",
@@ -310,7 +330,7 @@ class RefactorRegressionTests(unittest.TestCase):
             self.assertTrue((target / ".github/instructions/common/prompt-cache.md").is_file())
 
             run(
-                "bash",
+                RUN_BASH,
                 "skills/workflow-todo-state/scripts/install.sh",
                 str(target),
                 "--profile",
@@ -445,7 +465,7 @@ class RefactorRegressionTests(unittest.TestCase):
     def test_workflow_install_is_idempotent_after_rendering(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             command = (
-                "bash",
+                RUN_BASH,
                 "skills/workflow-todo-state/scripts/install.sh",
                 directory,
                 "--profile",
@@ -460,7 +480,7 @@ class RefactorRegressionTests(unittest.TestCase):
     def test_workflow_codex_profile_separates_skills_and_rules(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             run(
-                "bash",
+                RUN_BASH,
                 "skills/workflow-todo-state/scripts/install.sh",
                 directory,
                 "--profile",
@@ -482,9 +502,9 @@ class RefactorRegressionTests(unittest.TestCase):
                 state,
             )
             script = "skills/workflow-todo-state/scripts/todo-state.sh"
-            run("bash", script, str(state), "start", "P0")
-            run("bash", script, str(state), "complete", "P0")
-            result = run("bash", script, str(state), "block", "P0", "late", check=False)
+            run(RUN_BASH, script, str(state), "start", "P0")
+            run(RUN_BASH, script, str(state), "complete", "P0")
+            result = run(RUN_BASH, script, str(state), "block", "P0", "late", check=False)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("cannot block completed", result.stderr)
             self.assertIn("> [P0] ✅ 已完成", state.read_text(encoding="utf-8"))
@@ -498,11 +518,11 @@ class RefactorRegressionTests(unittest.TestCase):
             )
             script = "skills/workflow-todo-state/scripts/todo-state.sh"
             for phase in ("P0", "P1"):
-                run("bash", script, str(state), "start", phase)
-                run("bash", script, str(state), "complete", phase)
-            run("bash", script, str(state), "start", "P2")
+                run(RUN_BASH, script, str(state), "start", phase)
+                run(RUN_BASH, script, str(state), "complete", phase)
+            run(RUN_BASH, script, str(state), "start", "P2")
 
-            rejected = run("bash", script, str(state), "complete", "P2", check=False)
+            rejected = run(RUN_BASH, script, str(state), "complete", "P2", check=False)
             self.assertNotEqual(rejected.returncode, 0)
             self.assertIn("final phase requires quality_gate", rejected.stderr)
 
@@ -511,7 +531,7 @@ class RefactorRegressionTests(unittest.TestCase):
                 "quality_gate: passed",
             )
             state.write_text(text, encoding="utf-8")
-            run("bash", script, str(state), "complete", "P2")
+            run(RUN_BASH, script, str(state), "complete", "P2")
             self.assertIn("current_status: complete", state.read_text(encoding="utf-8"))
 
     def test_crlf_workflow_preserves_line_endings_and_gate(self) -> None:
@@ -519,7 +539,7 @@ class RefactorRegressionTests(unittest.TestCase):
             state = Path(directory) / "state.md"
             source = ROOT / "skills/workflow-todo-state/references/basic-state-template.md"
             state.write_bytes(source.read_text(encoding="utf-8").replace("\n", "\r\n").encode())
-            script = ("bash", "skills/workflow-todo-state/scripts/todo-state.sh", str(state))
+            script = (RUN_BASH, "skills/workflow-todo-state/scripts/todo-state.sh", str(state))
             for phase in ("P0", "P1"):
                 run(*script, "start", phase)
                 run(*script, "complete", phase)
@@ -575,7 +595,7 @@ class RefactorRegressionTests(unittest.TestCase):
 
     def test_runtime_skill_sources_and_strict_env_template_are_current(self) -> None:
         run(RUN_PYTHON, "scripts/sync-runtime-skills.py", "--validate")
-        result = run("bash", ".codex/scripts/check-env-template.sh", "--strict")
+        result = run(RUN_BASH, ".codex/scripts/check-env-template.sh", "--strict")
         self.assertIn("Env template check passed.", result.stdout)
 
     def test_runtime_skill_bootstrap_reconciles_only_managed_skills(self) -> None:
@@ -640,7 +660,7 @@ class RefactorRegressionTests(unittest.TestCase):
     def test_agent_runtime_workflow_installer_uses_all_profile_contracts(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             run(
-                "bash",
+                RUN_BASH,
                 "skills/workflow-todo-state/scripts/install.sh",
                 directory,
                 "--profile",
@@ -909,7 +929,7 @@ class RefactorRegressionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory)
             command = (
-                "bash",
+                RUN_BASH,
                 "skills/prompt-cache-optimizer/scripts/prompt-cache-bootstrap.sh",
                 "--apply",
                 "--platform",

@@ -44,6 +44,7 @@ PYTHON_BIN="$(find_python)" || {
 
 log "python syntax"
 "$PYTHON_BIN" -m py_compile \
+  scripts/bash_runtime.py \
   scripts/install.py \
   scripts/project_starter.py \
   templates/starter/ai/agent.py \

@@ -4,12 +4,17 @@ import importlib.util
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from bash_runtime import find_bash
+
+RUN_BASH = find_bash() or "bash"
 PROFILE_VALUES = {
     "name": "codex",
     "description": "Test profile.",
@@ -113,7 +118,7 @@ class QualityGuardTests(unittest.TestCase):
             (project / "app.py").write_text(source, encoding="utf-8")
 
             warning = subprocess.run(
-                ["bash", str(auditor), "--project"],
+                [RUN_BASH, str(auditor), "--project"],
                 cwd=project,
                 text=True,
                 stdout=subprocess.PIPE,
@@ -121,7 +126,7 @@ class QualityGuardTests(unittest.TestCase):
                 check=False,
             )
             strict = subprocess.run(
-                ["bash", str(auditor), "--project", "--strict"],
+                [RUN_BASH, str(auditor), "--project", "--strict"],
                 cwd=project,
                 text=True,
                 stdout=subprocess.PIPE,
@@ -141,7 +146,7 @@ class QualityGuardTests(unittest.TestCase):
             project = Path(directory)
             subprocess.run(["git", "init", "--quiet"], cwd=project, check=True)
             result = subprocess.run(
-                ["bash", str(auditor), "--project", "--fix"],
+                [RUN_BASH, str(auditor), "--project", "--fix"],
                 cwd=project,
                 text=True,
                 stdout=subprocess.PIPE,
@@ -173,7 +178,7 @@ class QualityGuardTests(unittest.TestCase):
                 for path in allowed
             ]
             repeated = subprocess.run(
-                ["bash", str(auditor), "--project", "--fix"],
+                [RUN_BASH, str(auditor), "--project", "--fix"],
                 cwd=project,
                 text=True,
                 stdout=subprocess.PIPE,
@@ -202,7 +207,7 @@ class QualityGuardTests(unittest.TestCase):
                 (project / ".env.example").write_bytes(b"APP_PORT=3000\r\n")
                 (project / "app.sh").write_bytes(
                     b'LOCAL_PATH=here\r\necho "${LOCAL_PATH} ${APP_PORT}"\r\n')
-                cmd = ["bash", str(script), "--strict"]
+                cmd = [RUN_BASH, str(script), "--strict"]
                 good = subprocess.run(cmd, cwd=project, capture_output=True, text=True)
                 self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
                 (project / ".gitignore").write_bytes(b".env.local\r\n")
@@ -218,7 +223,7 @@ class QualityGuardTests(unittest.TestCase):
             ignore = project / ".gitignore"
             original = (ROOT / ".gitignore").read_text(encoding="utf-8").replace("\n", "\r\n").encode()
             ignore.write_bytes(original)
-            cmd = ["bash", str(auditor), "--project"]
+            cmd = [RUN_BASH, str(auditor), "--project"]
             subprocess.run([*cmd, "--strict"], cwd=project, capture_output=True, check=True)
             subprocess.run([*cmd, "--fix"], cwd=project, capture_output=True, check=True)
             self.assertEqual(ignore.read_bytes(), original)
@@ -238,7 +243,7 @@ class QualityGuardTests(unittest.TestCase):
                 project = Path(directory)
                 subprocess.run(["git", "init", "--quiet"], cwd=project, check=True)
                 result = subprocess.run(
-                    ["bash", str(auditor), option],
+                    [RUN_BASH, str(auditor), option],
                     cwd=project,
                     text=True,
                     stdout=subprocess.PIPE,
@@ -252,7 +257,7 @@ class QualityGuardTests(unittest.TestCase):
     def test_repository_passes_strict_project_audit(self) -> None:
         auditor = ROOT / "skills/security-secret-audit/scripts/audit-secrets.sh"
         result = subprocess.run(
-            ["bash", str(auditor), "--project", "--strict"],
+            [RUN_BASH, str(auditor), "--project", "--strict"],
             cwd=ROOT,
             text=True,
             stdout=subprocess.PIPE,
