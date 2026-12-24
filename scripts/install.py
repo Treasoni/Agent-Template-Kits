@@ -16,12 +16,14 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterator
 
 if sys.version_info < (3, 10):
     raise SystemExit("Python 3.10+ required. On Windows try py -3.")
@@ -34,7 +36,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from profile_contract import ProfileContract as Profile, load_profiles as load_profile_contracts  # noqa: E402
+from profile_contract import PATH_FIELDS, ProfileContract as Profile, load_profiles as load_profile_contracts  # noqa: E402
 
 COMPONENTS = ("self-learning", "env", "prompt-cache", "workflow", "manifest-platform", "registry", "multi-agent-sync")
 DEFAULT_COMPONENTS = ("self-learning", "env", "prompt-cache", "workflow", "registry")
@@ -148,24 +150,59 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def installer_roots() -> set[str]:
+    """Only component outputs belong in the legacy update rehearsal."""
+    roots = {".learnings", ".llm", "workspace", ".agent-sync", ".agent-runtime", ".gitignore",
+             "agent-sync.json", "profiles", STATE_DIRECTORY}
+    for profile in load_profiles().values():
+        for field in PATH_FIELDS - {"hook_template"}:
+            path = getattr(profile, field)
+            if path:
+                roots.add(Path(path).parts[0])
+    return {name.casefold() for name in roots}
+
+
+def linked(path: Path) -> bool:
+    return path.is_symlink() or bool(getattr(path.lstat(), "st_file_attributes", 0)
+                                     & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def installer_files(target: Path, *, include_state: bool = False) -> Iterator[Path]:
+    if not target.is_dir():
+        return
+    roots = installer_roots()
+    pending = [target]
+    while pending:
+        directory = pending.pop()
+        for path in directory.iterdir():
+            if directory == target and path.name.casefold() not in roots:
+                continue
+            if not include_state and path.name in SNAPSHOT_IGNORED_PARTS:
+                continue
+            if linked(path):
+                yield path
+            elif path.is_dir():
+                if path.name not in {".git", "__pycache__"}:
+                    pending.append(path)
+            elif path.is_file():
+                yield path
+
+
 def snapshot_tree(target: Path) -> dict[str, str]:
-    """Return hashes for regular managed files, excluding updater metadata."""
-    snapshot: dict[str, str] = {}
-    for path in target.rglob("*"):
+    """Hash the same installer paths used in the update rehearsal."""
+    snapshot = {}
+    for path in installer_files(target):
         relative = path.relative_to(target)
-        if SNAPSHOT_IGNORED_PARTS.intersection(relative.parts) or any(
-            INSTALLER_BACKUP_PART.fullmatch(part) for part in relative.parts
-        ):
-            continue
-        if not path.is_file() or path.is_symlink():
+        if linked(path) or any(INSTALLER_BACKUP_PART.fullmatch(part) for part in relative.parts):
             continue
         snapshot[relative.as_posix()] = sha256_file(path)
     return snapshot
 
 
 def symbolic_links(target: Path) -> list[str]:
-    """List links that could redirect an installer write outside the target."""
-    return sorted(path.relative_to(target).as_posix() for path in target.rglob("*") if path.is_symlink())
+    """Reject links within writable layouts, without walking business dependencies."""
+    return sorted(path.relative_to(target).as_posix() for path in installer_files(target, include_state=True)
+                  if linked(path))
 
 
 def changed_paths(before: dict[str, str], after: dict[str, str]) -> list[str]:
@@ -252,8 +289,11 @@ def write_install_state(
 
 
 def copy_target_for_update(target: Path, destination: Path) -> None:
-    def ignore(_directory: str, names: list[str]) -> set[str]:
-        return {name for name in names if name in SNAPSHOT_IGNORED_PARTS}
+    roots = installer_roots()
+
+    def ignore(directory: str, names: list[str]) -> set[str]:
+        return {name for name in names if name in SNAPSHOT_IGNORED_PARTS
+                or (Path(directory) == target and name.casefold() not in roots)}
 
     shutil.copytree(target, destination, ignore=ignore, symlinks=True)
 

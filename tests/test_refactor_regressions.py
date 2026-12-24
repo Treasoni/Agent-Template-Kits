@@ -743,6 +743,26 @@ class RefactorRegressionTests(unittest.TestCase):
             self.assertEqual(len(backups), 1)
             self.assertEqual(backups[0].read_text(encoding="utf-8"), "# User customization\n")
 
+    def test_legacy_update_ignores_unrelated_dependency_links(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            run(RUN_PYTHON, "scripts/install.py", "--target", str(target), "--profile", "generic",
+                "--components", "registry", "--apply", "--yes")
+            tool = target / "program"
+            tool.write_text("private", encoding="utf-8")
+            for name in ("node_modules/.bin/tool", "packages/demo/.venv/bin/python", "src/local-link"):
+                link = target / name
+                link.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    link.symlink_to(tool)
+                except OSError as error:
+                    self.skipTest(f"symbolic links are unavailable: {error}")
+            update = (RUN_PYTHON, "scripts/install.py", "update", "--target", str(target))
+            self.assertIn("[DRY RUN]", run(*update).stdout)
+            self.assertIn("[OK] Update complete", run(*update, "--apply", "--yes").stdout)
+            self.assertEqual(tool.read_bytes(), b"private")
+            self.assertTrue((target / "node_modules/.bin/tool").is_symlink())
+
     def test_unified_installer_update_refuses_symlinked_managed_files(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory)
