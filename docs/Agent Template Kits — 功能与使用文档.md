@@ -167,9 +167,9 @@ Agent Template Kits 是一组**可移植、可安装**的 AI Agent 工程模板�
 | **Python 3.10+** | 安装器、hooks、注册表 | 必需 |
 | **Bash** | Shell 安装器和检查脚本 | Linux、macOS、WSL 或 Git Bash |
 | **ripgrep (`rg`)** | 严格 env 检查 | 使用 env 检查时必需 |
-| **Perl** | workflow 状态和密钥检测 | 使用对应组件时必需 |
+| **Perl** | 旧版 workflow 状态和密钥检测 | 使用对应组件时必需 |
 
-> **Windows 用户**：Python 脚本可直接运行（使用 `py -3` 或 `python`）。Bash 脚本需要安装 Git for Windows（提供 Git Bash）或使用 WSL。统一安装器会自动查找系统 Bash 和常见 Git Bash 安装路径；找不到时不会写入目标项目，并明确提示安装 Git for Windows 或使用 WSL。
+> **Windows 用户**可在 PowerShell 使用 `py -3` 或 `python`。新项目日常工作仅依赖 Python 3.10+ 和锁定版本的 Rulesync。旧版 Bash 组件需要 Git Bash 或 WSL。
 
 ---
 
@@ -204,7 +204,8 @@ python3 .ai/agent.py check
 | `.ai/rules/00-project.md` | 共享入口。Rulesync 维护各端入口的标记区，手写内容放在标记外 |
 | `.ai/skills/` 和 `.ai/subagents/` | 维护技能与角色。初始技能包括 digest、maintain-learnings 和 prompt-cache-optimizer |
 | `.ai/hooks.jsonc` 和 `.ai/mcp.jsonc` | 配置会话开始提醒和共享服务。可按 `.ai/guides/sync.md` 启用 Codex 会话结束时的只读 Git 提醒 |
-| `.ai/workflows/` | 用 shared-assets 示例创建工作流。主 Agent 通过 `.ai/scripts/todo-state.sh` 管理命名状态 |
+| `.ai/workflows/` | development 管理完整功能，release 管理发版，shared-assets 用于共享配置变更 |
+| `.ai/verification.json` | 显式声明项目检查，初始列表为空 |
 | `docs/ai/` | tasks、progress 用于日常交接，overview、architecture、decisions、issues、changelog 按需维护 |
 | `.learnings/` | 记录经验、错误和已提炼的规则 |
 
@@ -214,13 +215,44 @@ preview 在临时目录演练生成，列出变更路径。sync 同步索引、�
 
 ```bash
 python3 .ai/scripts/sync_skill_registry.py --check
-bash .ai/scripts/sync-workflow-routing.sh --preview
-bash .ai/scripts/sync-workflow-routing.sh --check
+python3 .ai/agent.py doctor
+python3 .ai/agent.py preview
+python3 .ai/agent.py check
 ```
+
+### 分级工作流与质量检查
+
+小修复和文档调整轻量登记、验证并交接。新功能、复杂修改、跨模块重构依次完成需求确认、方案设计、开发实施、测试验证、审查验收、完成交接。仅在用户明确要求发布时启动 release，核对版本、变更、回滚与授权。流程不会自动提交、打标签、推送或部署。
+
+```bash
+python3 .ai/agent.py workflow open development T-01
+python3 .ai/agent.py workflow start development T-01 P0
+python3 .ai/agent.py workflow complete development T-01 P0
+python3 .ai/agent.py workflow show development T-01
+```
+
+同一任务用 open 恢复。遇到阻塞可用 `workflow block development T-01 P1 "等待确认"`，恢复时 start 同一阶段。skip 要求说明原因，最终阶段不可跳过。运行文件保存在本机 workspace/workflow-runs/。同一工作区的不同客户端共用运行文件和七份项目记忆。跨机器交接时另行同步需要恢复的运行文件。
+
+审阅 `.ai/verification.json` 后按技术栈选取适用的检查。以下各项是独立示例，平台键可用 windows、linux、darwin 和 default。
+
+```json
+{
+  "checks": [
+    {"name": "unit", "command": ["python", "-m", "unittest", "discover"]},
+    {"name": "node", "command": {"default": ["npm", "test"], "windows": ["npm.cmd", "test"]}},
+    {"name": "go", "command": ["go", "test", "./..."]}
+  ]
+}
+```
+
+只在可信项目运行 `python3 .ai/agent.py verify`。它先执行 check，再在项目根目录按顺序运行参数数组，默认不启用 Shell。python 和 python3 使用当前解释器。空配置、命令缺失和执行失败均返回非零。check、同步和安装不会执行这些业务命令。
+
+完整任务使用 `python3 .ai/agent.py verify --run development T-01` 记录验证结果。发版时将 development 替换为 release。结果影响最终阶段的完成条件，改动后应重验。临时豁免须在运行文件头部写明 quality_gate 为 waived、quality_gate_owner 负责人和 quality_gate_due 截止日（YYYY-MM-DD），在正文说明原因与补验计划。配置流程 shared-assets 的最终检查使用 check。
 
 ### 安装、冲突和离线使用
 
-- 需要 Python 3.10+ 和 Bash，推进工作流还需要 Perl。独立程序覆盖 macOS 和 Linux 的 arm64、x64 以及 Windows x64。Windows 用户可在 Git Bash 中操作，按本机情况调整 hooks.jsonc 中的 Python 命令。
+- 独立程序覆盖 macOS 和 Linux 的 arm64、x64 以及 Windows x64。Windows ARM64 需预先在 PATH 提供兼容的锁定版本。用 doctor 检查本机环境。内置 Hook 根据本机解释器生成，移动目录后重新同步。
+- 上游发布新版时，先在模板分支升级锁定版本与各平台校验值，回归通过后由各业务项目选择更新时机。详见[升级、回退和扩展方法](PORTABILITY.md)。
 - 独立程序缓存于用户主目录的 `.cache/agent-template-kits/53.1.0/`。缺少可用程序时，安装预览只列出模板和客户端，实际应用前再核对生成文件。新克隆执行 sync 时也可下载。preview 和 check 不会下载。
 - 将公共源、七份记忆、项目入口、rulesync.jsonc 和 `.agent-template-kits/install-state.json` 纳入版本管理。本机生成记录、客户端配置和工作流运行文件由 .gitignore 排除。保留客户端的本地扩展，移除或改名后手动核对旧文件。
 - 目标已有手写入口时保留原文。遇到同名技能、已有共享源或用户修改的生成区冲突，先比对提示路径，将应共享的调整合并到公共源，把个人内容留在标记外或单独文件，再重新预览。
@@ -766,7 +798,7 @@ cd "$TARGET"
 
 ### Q: Windows 上可以使用吗？
 
-可以。Python 脚本可直接在 Windows 上运行（使用 `py -3` 或 `python`）。Bash 脚本需要 Git Bash 或 WSL。统一安装器会自动查找系统 Bash 和常见 Git for Windows 路径；找不到时会明确提示，不会写入目标项目。生成的 hooks 在 Windows 上使用 `python.exe`。
+可以。PowerShell 中使用 `py -3 scripts/install.py init --target "../我的项目" --apply --yes`。在项目根目录用 `py -3 .ai/agent.py doctor` 检查环境。旧版 Shell 组件仍需 Git Bash 或 WSL。
 
 ### Q: 提示缓存的可观测性（`--with-observability`）什么时候用？
 

@@ -23,6 +23,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+if sys.version_info < (3, 10):
+    raise SystemExit("Python 3.10+ required. On Windows try py -3.")
+
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE_ROOT = ROOT / "profiles"

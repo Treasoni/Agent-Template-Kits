@@ -9,6 +9,11 @@ Use this skill to make long-running agent workflows recoverable from named workf
 
 ## Quick Start
 
+For Rulesync projects created with the Python starter, use the bundled Python engine
+(`scripts/workflow_state.py`) through `python3 .ai/agent.py workflow`. Read the project's
+development guide for run IDs and verification. Use `preview`, `sync` and `check` for
+routing. Windows supports `py -3`. Keep the following shell commands for component installs.
+
 Install into another project:
 
 ```bash

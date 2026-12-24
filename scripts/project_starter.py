@@ -10,19 +10,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 STARTER = ROOT / "templates/starter"
+WORKFLOW = ROOT / "skills/workflow-todo-state"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(STARTER / "ai/scripts"))
+sys.path.insert(0, str(WORKFLOW / "scripts"))
 sys.path.append(str(ROOT / "skills/multi-agent-sync/scripts"))
-from project_files import Project, digest, encode
+from project_files import Project, digest, encode, normalized
 from project_sync import CLIENTS, DIRECTORIES, INDEX, ROUTES, configuration, load_sources, prepare
 from rulesync_tool import VERSION, resolve
 
 STATE = ".agent-template-kits/install-state.json"
-WORKFLOW = ROOT / "skills/workflow-todo-state"
 PLATFORM = ROOT / "skills/manifest-platform/assets/platform"
 SCRIPTS = {
     "registry": ROOT / "skills/sync-skill-registry/scripts/sync_skill_registry.py",
-    "routing": WORKFLOW / "scripts/sync-workflow-routing.sh",
     "manifest": PLATFORM / "manifest-registry.py",
 }
 IGNORE = """\
@@ -83,7 +83,7 @@ def seed_files() -> dict[str, bytes]:
         result[f".ai/workflows/shared-assets/{filename}"] = (shared / filename).read_text(encoding="utf-8").encode()
     for name, path in {
         "scripts/sync_skill_registry.py": SCRIPTS["registry"],
-        "scripts/todo-state.sh": WORKFLOW / "scripts/todo-state.sh",
+        "scripts/workflow_state.py": WORKFLOW / "scripts/workflow_state.py",
         "platform/manifest-registry.py": SCRIPTS["manifest"],
         "platform/manifest.schema.json": PLATFORM / "manifest.schema.json",
         "hooks/read_learnings.py": ROOT / "templates/self-learning/hooks/read_learnings.py",
@@ -97,11 +97,10 @@ def seed_files() -> dict[str, bytes]:
     ).encode()
     result[ROUTES] = (
         (WORKFLOW / "references/workflow-routing-template.md").read_text(encoding="utf-8")
-        .replace("__WORKFLOWS_DIR__", ".ai/workflows").replace("__SCRIPTS_DIR__", ".ai/scripts")
+        .replace("__WORKFLOWS_DIR__", ".ai/workflows").replace("__SCRIPTS_DIR__/todo-state.sh", ".ai/agent.py workflow")
+        .replace("__SCRIPTS_DIR__/sync-workflow-routing.sh --check", ".ai/agent.py check")
+        .replace("__SCRIPTS_DIR__/sync-workflow-routing.sh", ".ai/agent.py sync")
     ).encode()
-    result[".ai/scripts/sync-workflow-routing.sh"] = SCRIPTS["routing"].read_text(encoding="utf-8").encode().replace(
-        b'DEFAULT_RULES_DIR="__DEFAULT_RULES_DIR__"', b'DEFAULT_RULES_DIR=".ai/guides"', 1
-    )
     return result
 
 
@@ -113,6 +112,8 @@ def seed(project: Project, previous: dict, codebuddy: bool) -> dict:
     conflicts = []
     for name, data in seed_files().items():
         old = project.original_bytes(name)
+        if old is not None:
+            old = normalized(name, old)
         if previous and old is None and name in managed:
             raise ValueError(f"[CONFLICT] {name}: previously installed file removed")
         if name.startswith(("docs/ai/", ".learnings/")):
@@ -121,6 +122,9 @@ def seed(project: Project, previous: dict, codebuddy: bool) -> dict:
             continue
         if name == ROUTES and old is not None and name in managed:
             # Only the routing script owns the generated table after installation.
+            project.put(name, old.replace(b"`.ai/scripts/todo-state.sh`", b"`.ai/agent.py workflow`")
+                        .replace(b"`.ai/scripts/sync-workflow-routing.sh --check`", b"`.ai/agent.py check`")
+                        .replace(b"`.ai/scripts/sync-workflow-routing.sh`", b"`.ai/agent.py sync`"))
             continue
         if old is not None and old != data and digest(old) != managed.get(name):
             if name not in managed or managed[name] != digest(data):
@@ -169,7 +173,9 @@ def install(target: Path, *, apply: bool, codebuddy: bool, offline: bool, update
             raise ValueError(f"Missing {STATE}")
         load_sources(project)
         state = seed(project, previous, codebuddy)
-        print(f"Rulesync {VERSION}: {', '.join(state['targets'])}")
+        installed = previous.get("rulesync_version")
+        change = f"{installed} -> " if installed and installed != VERSION else ""
+        print(f"Rulesync {change}{VERSION}: {', '.join(state['targets'])}")
         try:
             tool = resolve(download=apply and not offline)
         except FileNotFoundError:
@@ -186,11 +192,15 @@ def install(target: Path, *, apply: bool, codebuddy: bool, offline: bool, update
         changes = project.finish(apply, DIRECTORIES)
     print(f"[{'OK' if apply else 'DRY RUN'}] {target} ({len(changes)} changes)")
     if apply:
-        print("Run python3 .ai/agent.py check in the project. Reload your clients.")
+        launcher = "py -3" if sys.platform == "win32" else "python3"
+        print(f"Run {launcher} .ai/agent.py check in the project. Reload your clients.")
     return 0
 
 
 def main(argv: list[str], *, update: bool = False) -> int:
+    if sys.platform == "win32":
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", required=True, type=Path, help="New or existing project directory")
     parser.add_argument("--with-codebuddy", action="store_true", help="Also configure CodeBuddy")

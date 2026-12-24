@@ -3,12 +3,17 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
-from project_files import Project, digest, encode, safe_path
+from project_files import Project, digest, encode, normalized, safe_path
+from project_workflow import health
 from starter_checks import SECTIONS, memory, source_files, workflows
+from verification import commands
+from workflow_state import routing
 
 CLIENTS = {
     "codexcli": ("AGENTS.md", ".codex", ".agents/skills"),
@@ -58,31 +63,24 @@ def run(stage: Path, command: list[str], *, report: bool = False, private: bool 
     result = subprocess.run(command, cwd=stage, env=env, capture_output=True, encoding="utf-8", errors="replace")
     if result.returncode:
         details = "" if private else (result.stderr or result.stdout).strip()
-        label = Path(command[3]).name if command[1] == "-I" else command[1]
+        label = Path(command[command.index("--root") - 1]).name if command[1] == "-I" else command[1]
         raise ValueError(f"{Path(command[0]).name} {label} failed (exit {result.returncode})\n{details}")
     if report:
         print(result.stdout.strip())
 
 
 def indexes(stage: Path, action: str, scripts: dict[str, Path]) -> None:
-    registry = [sys.executable, "-I", "-B", str(scripts["registry"]), "--root", ".",
+    # Isolated Python ignores PYTHONUTF8, including when Windows redirects output.
+    python = [sys.executable, "-I", "-B", "-X", "utf8"]
+    registry = [*python, str(scripts["registry"]), "--root", ".",
                 "--skills-dir", ".ai/skills", "--registry-file", INDEX]
-    bash = "bash"
-    if os.name == "nt" and os.environ.get("ProgramFiles"):
-        git_bash = Path(os.environ["ProgramFiles"]) / "Git/bin/bash.exe"
-        if git_bash.is_file():
-            bash = str(git_bash)
-    routing = [bash, scripts["routing"].as_posix(), "--root", ".", "--agent-dir", ".ai",
-               "--rules-dir", ".ai/guides", "--workflows-dir", ".ai/workflows"]
+    routing(stage / ".ai", stage / ROUTES, action)
     if action == "preview":
         run(stage, [*registry, "--dry-run", "--create"], report=True)
-        run(stage, [*routing, "--preview"], report=True)
     if action != "check":
         run(stage, [*registry, "--create"])
-        run(stage, routing)
     run(stage, [*registry, "--check"])
-    run(stage, [*routing, "--check"])
-    run(stage, [sys.executable, "-I", "-B", str(scripts["manifest"]), "--root", ".",
+    run(stage, [*python, str(scripts["manifest"]), "--root", ".",
                 "--registry", ".ai/platform/registry.yaml", "validate", "--declared-only"])
 
 
@@ -144,6 +142,68 @@ def block(body: bytes, name: str) -> bytes:
     return body[body.index(BEGIN):body.index(END) + len(END)].replace(b"\r\n", b"\n")
 
 
+def local_hooks(project: Project) -> dict[str, str]:
+    """Render only the two starter commands, preserving JSONC and custom hooks."""
+    name = ".ai/hooks.jsonc"
+    source = project.stage / name
+    replacements = {}
+    if not source.is_file():
+        return replacements
+
+    def command(match: re.Match[str]) -> str:
+        script = project.root / ".ai/hooks" / match.group(2)
+        argv = [Path(sys.executable).as_posix(), "-X", "utf8", script.as_posix()]
+        if os.name == "nt":
+            rendered = subprocess.list2cmdline(argv)
+        else:
+            rendered = shlex.join(argv)
+        replacements[match.group(2)] = rendered
+        return match.group(1) + json.dumps(rendered, ensure_ascii=False)
+
+    pattern = r'("command"\s*:\s*)"python3 \.ai/hooks/(read_learnings\.py|post_conversation\.py)"'
+    project.put(name, re.sub(pattern, command, source.read_text(encoding="utf-8")).encode())
+    return replacements
+
+
+def preserve_hooks(name: str, before: bytes, after: bytes, known: dict[str, str],
+                   replacements: dict[str, str]) -> bytes:
+    """Account for relocated built-ins. CodeBuddy lacks an ownership lock for its hooks."""
+    old, new = json.loads(before), json.loads(after)
+    if not isinstance(old, dict) or not isinstance(new, dict) or not isinstance(old.get("hooks", {}), dict):
+        raise ValueError(f"[CONFLICT] {name}: invalid settings")
+    if name == ".codebuddy/settings.json":
+        for key, value in old.items():
+            if key != "hooks":
+                new.setdefault(key, value)
+    for event, groups in old.get("hooks", {}).items():
+        if not isinstance(groups, list):
+            raise ValueError(f"[CONFLICT] {name}: invalid event")
+        generated = new.setdefault("hooks", {}).setdefault(event, [])
+        for group in groups:
+            if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+                raise ValueError(f"[CONFLICT] {name}: invalid hook group")
+            for hook in group["hooks"]:
+                if not isinstance(hook, dict) or hook.get("type") != "command" or name not in known:
+                    continue
+                command = hook.get("command", "")
+                for script, replacement in replacements.items():
+                    legacy = f"python3 .ai/hooks/{script}"
+                    fingerprint = known.get(f"hook:{script}", digest(legacy.encode()))
+                    if isinstance(command, str) and digest(command.encode()) == fingerprint:
+                        hook["command"] = replacement
+            if name == ".codebuddy/settings.json" and not includes([group], generated):
+                # Reattach only omitted commands under the same matcher, once.
+                attrs = {k: v for k, v in group.items() if k != "hooks"}
+                match = next((g for g in generated if {k: v for k, v in g.items() if k != "hooks"} == attrs), None)
+                if match is None:
+                    generated.append(group)
+                else:
+                    match["hooks"].extend(h for h in group["hooks"] if h not in match["hooks"])
+    if not includes(old, new) and digest(before) != known.get(name):
+        raise ValueError(f"[CONFLICT] {name}")
+    return after if new == json.loads(after) else encode(new)
+
+
 def generate(project: Project, tool: str, action: str, targets: list[str]) -> list[str]:
     entries = [CLIENTS[t][0] for t in targets]
     settings = set()
@@ -168,9 +228,14 @@ def generate(project: Project, tool: str, action: str, targets: list[str]) -> li
             project.put(name, body + newline + BEGIN + newline + END + newline)
     stage = project.stage
     command = [tool, "generate", "--strict"]
+    hooks = stage / ".ai/hooks.jsonc"
+    shared = hooks.read_bytes() if hooks.is_file() else None
+    replacements = local_hooks(project)
     run(stage, command, private=True)
     run(stage, [*command, "--check"], private=True)
     run(stage, [tool, "doctor", "--strict"], private=True)
+    if shared is not None:
+        project.put(".ai/hooks.jsonc", shared)
     known = json.loads(project.original_bytes(LOCAL) or b"{}")
     if not isinstance(known, dict):
         raise ValueError(f"Invalid {LOCAL}")
@@ -195,7 +260,9 @@ def generate(project: Project, tool: str, action: str, targets: list[str]) -> li
         ):
             raise ValueError(f"Unexpected Rulesync output: {name}")
         before = project.original_bytes(name)
-        after = safe_path(stage, name).read_bytes()
+        after = normalized(name, safe_path(stage, name).read_bytes())
+        if before is not None:
+            before = normalized(name, before)
         if name in entries:
             after = block(after, name)
             before = block(before, name) if before and BEGIN in before else None
@@ -204,6 +271,12 @@ def generate(project: Project, tool: str, action: str, targets: list[str]) -> li
         if name == ".codex/config.toml":
             check_codex_mcp(before or b"", after, known)
             continue
+        if before is not None and before != after and name in (
+                ".claude/settings.json", ".codex/hooks.json", ".codebuddy/settings.json"):
+            after = preserve_hooks(name, before, after, known, replacements)
+            project.put(name, after)
+            known[name] = digest(after)
+            continue
         if before is not None and before != after and digest(before) != known.get(name):
             if name not in settings or not includes(json.loads(before), json.loads(after)):
                 conflicts.append(name)
@@ -211,6 +284,8 @@ def generate(project: Project, tool: str, action: str, targets: list[str]) -> li
     if conflicts:
         raise ValueError("\n".join(f"[CONFLICT] {name}" for name in conflicts))
     if action == "sync":
+        for script, command in replacements.items():
+            known[f"hook:{script}"] = digest(command.encode())
         project.put(LOCAL, encode(known))
     return entries
 
@@ -222,6 +297,8 @@ def prepare(project: Project, tool: str, action: str, scripts: dict[str, Path]) 
     problems = workflows(stage)
     if problems:
         raise ValueError("\n".join(problems))
+    health(project.root, stage / ".ai")
+    commands(stage)
     indexes(stage, action, scripts)
     entries = generate(project, tool, action, targets)
     problems = memory(stage, entries, project.root)

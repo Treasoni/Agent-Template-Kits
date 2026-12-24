@@ -1,0 +1,6 @@
+workflow_id: development
+required: true
+when_to_use: "实现新功能、复杂修改或跨模块重构，需要分阶段验证和交接"
+triggers: "开发新功能; 新增功能; 跨模块重构; 复杂修改; implement feature; cross-module refactor"
+excludes: "只读咨询; 小修复; 文档调整; 单独发布; 发布准备"
+state_file_pattern: "workspace/workflow-runs/development-{task}.workflow.md"

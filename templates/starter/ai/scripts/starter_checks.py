@@ -5,6 +5,8 @@ import re
 from pathlib import Path
 from urllib.parse import unquote
 
+from workflow_state import State, fields
+
 SECTIONS = {
     "overview": ("用途", "使用入口"),
     "architecture": ("技术栈", "目录与模块", "扩展与验证"),
@@ -102,21 +104,21 @@ def workflows(root: Path) -> list[str]:
                 errors.append(f"{folder.name}: missing {filename}")
         routing = folder / "routing.yaml"
         if routing.is_file():
-            values = {}
-            for line in routing.read_text(encoding="utf-8").splitlines():
-                key, _, value = line.partition(":")
-                values[key.strip()] = value.strip().strip("'\"")
+            values = fields(routing.read_text(encoding="utf-8"))
             if values.get("workflow_id") != folder.name or not all(
                 values.get(key) for key in ("required", "when_to_use", "triggers", "state_file_pattern")
             ):
                 errors.append(f"{folder.name}: incomplete or mismatched routing.yaml")
         state = folder / "state-template.md"
         if state.is_file():
-            phases = re.findall(r"^> \[(P\d+)\] ", state.read_text(encoding="utf-8"), re.M)
-            if not phases or len(phases) != len(set(phases)):
-                errors.append(f"{folder.name}: missing or duplicate phase markers")
+            try:
+                template = State(state.read_text(encoding="utf-8"))
+                if template.meta.get("workflow_id") != folder.name or set(template.phases.values()) != {"not_started"}:
+                    errors.append(f"{folder.name}: incorrect template ID or initial phases")
+            except ValueError as exc:
+                errors.append(f"{folder.name}: {exc}")
         definition = folder / "workflow.md"
         if definition.is_file() and re.search(r"sed -i .*\[P\d|\$\{?PROJECT_DIR\}?/todo\.md",
                                               definition.read_text(encoding="utf-8")):
-            errors.append(f"{folder.name}: use named states and todo-state.sh")
+            errors.append(f"{folder.name}: use named states and agent.py workflow")
     return errors

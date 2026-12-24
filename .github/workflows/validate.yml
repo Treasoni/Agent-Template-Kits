@@ -83,11 +83,36 @@ jobs:
       - name: Exercise verified standalone Rulesync and populate offline test cache
         shell: pwsh
         run: |
-          $starter = Join-Path $env:RUNNER_TEMP "starter project"
+          $starter = Join-Path $env:RUNNER_TEMP "starter 项目"
           python scripts/install.py init --target $starter --with-codebuddy --apply --yes
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python "$starter/.ai/agent.py" check --offline
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exercise native Windows development without Git Bash or Perl
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $python = (Get-Command python).Source
+          $env:PATH = "$env:SystemRoot\System32"
+          $env:PYTHONUTF8 = '1'
+          $starter = Join-Path $env:RUNNER_TEMP "原生 Windows"
+          & $python scripts/install.py init --target $starter --apply --yes --offline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Location $starter
+          function Invoke-Starter {
+            & $python .ai/agent.py @args
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          Invoke-Starter doctor
+          Invoke-Starter preview --offline
+          Invoke-Starter sync --offline
+          Invoke-Starter check --offline
+          Invoke-Starter workflow open development T-01
+          Invoke-Starter workflow start development T-01 P0
+          Invoke-Starter workflow complete development T-01 P0
+          '{"checks":[{"name":"smoke","command":["python","--version"]}]}' | Set-Content .ai/verification.json -Encoding utf8
+          Invoke-Starter verify --run development T-01
+          Invoke-Starter workflow show development T-01
       - name: Run project validation
         shell: bash
         run: bash scripts/validate.sh

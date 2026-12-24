@@ -41,18 +41,18 @@ def resolve(download: bool) -> str:
     program = shutil.which("rulesync")
     if program:
         try:
-            result = subprocess.run([program, "--version"], capture_output=True, text=True, timeout=15)
+            result = subprocess.run([program, "--version"], capture_output=True, timeout=15)
         except (OSError, subprocess.TimeoutExpired):
             pass
         else:
-            if result.returncode == 0 and result.stdout.strip().lstrip("v") == VERSION:
+            if result.returncode == 0 and result.stdout.strip().lstrip(b"v") == VERSION.encode():
                 return str(Path(program).absolute())
 
     name = asset_name()
     cache = Path.home() / ".cache" / "agent-template-kits" / VERSION
     binary = cache / name
     if name not in DIGESTS:
-        raise ValueError(f"Unsupported binary {name}. Install Rulesync {VERSION} on PATH.")
+        raise ValueError(f"No pinned download for {name}. Provide a compatible Rulesync {VERSION} on PATH.")
     if binary.is_symlink():
         raise ValueError(f"Unexpected cache symlink: {binary}")
     if binary.is_file():

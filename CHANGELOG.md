@@ -4,6 +4,8 @@
 
 ### 新增
 
+- 新项目支持 PowerShell 和 Python 原生工作流，新增 doctor、workflow、verify 命令、六阶段开发流程及独立发布流程。保留旧版 Shell 组件。
+- 增加本机 Hook 路径渲染、CodeBuddy 私人 Hook 保留、CRLF 兼容和 Rulesync 版本升级预览。
 - `scripts/install.py init` 初始化可独立运行的 Rulesync 项目，默认支持 Codex 和 Claude Code，可追加 CodeBuddy。提供七份共享交接文档、离线缓存和预览、同步、检查命令。
 - 技能索引支持只读 `--check`，工作流路由支持 `--preview`，Manifest 校验可定位循环依赖。
 

@@ -1,6 +1,6 @@
 # 公共配置维护
 
-在项目根目录使用 Python 3.10+、Bash 和 Perl。先审阅公共源，仅在可信项目启用 Hooks。
+在项目根目录使用 Python 3.10+。先审阅公共源，仅在可信项目启用 Hooks。运行 `python3 .ai/agent.py doctor` 检查本机环境。工作流和业务验收见[开发指南](development.md)。
 
 1. 修改 `.ai/rules/`、`.ai/skills/`、`.ai/subagents/`、`.ai/hooks.jsonc` 或 `.ai/mcp.jsonc`。客户端差异使用 Rulesync 对应端的字段。工作流、脚本、指南和项目记忆由所有客户端直接读取。
 2. 用 `python3 .ai/agent.py preview` 查看差异。用 `python3 .ai/agent.py sync` 同步，首次运行可下载经校验的 Rulesync。用 `python3 .ai/agent.py check` 检查配置、索引、工作流、Manifest 和交接文档。已有缓存时可加 `--offline`。
@@ -16,4 +16,4 @@
 }
 ```
 
-Windows 需提供可执行的 Python 3 命令和 Git Bash。若没有 python3 命令，将 hooks.jsonc 中的命令改为 py -3 后同步。
+Windows PowerShell 可将 python3 替换为 py -3 或 python。共享源保留上述标准命令，sync 为两个内置 Hook 生成本机解释器和脚本路径。移动目录或更换解释器后重新同步。

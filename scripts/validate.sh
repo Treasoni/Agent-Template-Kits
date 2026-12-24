@@ -49,6 +49,9 @@ log "python syntax"
   templates/starter/ai/agent.py \
   templates/starter/ai/scripts/project_files.py \
   templates/starter/ai/scripts/project_sync.py \
+  templates/starter/ai/scripts/project_workflow.py \
+  templates/starter/ai/scripts/verification.py \
+  skills/workflow-todo-state/scripts/workflow_state.py \
   templates/starter/ai/scripts/rulesync_tool.py \
   templates/starter/ai/scripts/starter_checks.py \
   templates/starter/ai/hooks/post_conversation.py \

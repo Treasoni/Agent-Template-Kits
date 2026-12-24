@@ -1,0 +1,6 @@
+workflow_id: release
+required: true
+when_to_use: "仅在用户明确要求准备或执行版本发布时启用"
+triggers: "准备发布; 发布版本; 发版; prepare release; cut release"
+excludes: "咨询发布方式; 只改文档; 普通功能开发; 未要求发布"
+state_file_pattern: "workspace/workflow-runs/release-{task}.workflow.md"

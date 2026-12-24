@@ -1,0 +1,4 @@
+# Keep executable scripts portable in checkouts with core.autocrlf enabled.
+*.sh text eol=lf
+*.pl text eol=lf
+*.py text eol=lf

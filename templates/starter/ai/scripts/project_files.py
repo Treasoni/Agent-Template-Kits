@@ -8,6 +8,13 @@ import tempfile
 from pathlib import Path
 
 
+def normalized(name: str, data: bytes) -> bytes:
+    """Treat Git line-ending conversions as equivalent only for known text formats."""
+    if Path(name).suffix.lower() in {".py", ".md", ".sh", ".yml", ".yaml", ".json", ".jsonc", ".toml", ".txt"}:
+        return data.replace(b"\r\n", b"\n")
+    return data
+
+
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -23,7 +30,8 @@ def safe_path(root: Path, name: str) -> Path:
         raise ValueError(f"Invalid project path: {name}")
     for part in relative.parts:
         path = path / part
-        if path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction()):
+        if path.is_symlink() or (path.exists() and getattr(path.lstat(), "st_file_attributes", 0)
+                                 & stat.FILE_ATTRIBUTE_REPARSE_POINT):
             raise ValueError(f"Refusing linked path: {path.relative_to(root)}")
         if path.exists() and not path.is_dir() and path != root / relative:
             raise ValueError(f"Not a directory: {path.relative_to(root)}")
@@ -67,7 +75,7 @@ class Project:
     def copy(self, name: str) -> None:
         data = self.original_bytes(name)
         if data is not None:
-            self.put(name, data)
+            self.put(name, normalized(name, data))
 
     def files(self) -> list[str]:
         return sorted(p.relative_to(self.stage).as_posix() for p in self.stage.rglob("*") if p.is_file())
@@ -76,9 +84,15 @@ class Project:
         changes = []
         for name in self.files():
             before = self.original_bytes(name)
-            if before != safe_path(self.stage, name).read_bytes():
-                changes.append(name)
-                print(f"[{'CREATE' if before is None else 'UPDATE'}] {name}")
+            after = safe_path(self.stage, name).read_bytes()
+            if before is not None:
+                prior = normalized(name, before)
+                if prior == normalized(name, after):
+                    continue
+                if prior != before and b"\n" not in before.replace(b"\r\n", b""):
+                    self.put(name, normalized(name, after).replace(b"\n", b"\r\n"))
+            changes.append(name)
+            print(f"[{'CREATE' if before is None else 'UPDATE'}] {name}")
         for name in directories:
             path = safe_path(self.root, name)
             if path.exists() and not path.is_dir():

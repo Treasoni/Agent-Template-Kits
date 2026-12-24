@@ -2,6 +2,49 @@
 
 本仓库的目标是让模板能迁移到不同 agent、不同仓库、不同操作系统，而不是只服务某一个本地工具。
 
+## 新项目的跨平台使用
+
+新项目使用 Python 3.10+。macOS 和 Linux 用 `python3`，Windows PowerShell 用 `py -3` 或 `python`。初始化、工作流、配置检查和同步不依赖 Bash、Perl 或 Node.js。业务检查的依赖由项目决定。原有按组件安装和仓库完整验证仍需相应的 Shell 工具。
+
+| 系统 | 固定下载的 CPU 架构 | 注意事项 |
+| --- | --- | --- |
+| macOS | Apple Silicon、Intel | 系统 Python 可能低于 3.10，先核对版本 |
+| Linux | x64、ARM64 | 用 doctor 确认二进制能在当前发行版运行 |
+| Windows | x64 | ARM64 需提前在 PATH 提供可运行的同版本程序，缺失时不会下载其他架构 |
+
+存在下载项仅表示模板有对应的固定校验值。三系统 CI 按 Python 3.10 和当前 3.x 测试，具体 CPU、客户端信任和实际 Hook 触发仍需在使用环境核对。
+
+```powershell
+py -3 scripts/install.py init --target "../我的项目 demo" --apply --yes
+Set-Location "../我的项目 demo"
+py -3 .ai/agent.py doctor
+py -3 .ai/agent.py sync --offline
+py -3 .ai/agent.py check
+```
+
+共享文本兼容 LF 和 CRLF，二进制资源仍按字节比较。内置 Hook 的绝对路径仅在本机客户端配置中生成。移动项目或更换解释器后重新运行 sync。新机器先执行一次允许下载的 sync，离线使用需预备已校验的缓存或同版本可执行文件。
+
+## Rulesync 升级、回退和功能扩展
+
+模板当前锁定 [Rulesync 53.1.0](https://github.com/dyoshikawa/rulesync/releases/tag/v53.1.0)。上游发版不会改变已安装项目。PATH 中已受信任的程序须符合版本要求，自动下载与缓存的独立程序还要匹配仓库中固定的 SHA-256。
+
+1. 模板维护者在独立分支查阅[上游版本说明](https://github.com/dyoshikawa/rulesync/releases)及[安装与校验说明](https://rulesync.dyoshikawa.com/getting-started/installation)。从同一个版本标签取程序与 SHA256SUMS，核实来源和每个平台的校验值。不要在运行时直接信任 latest。
+2. 修改 `templates/starter/ai/scripts/rulesync_tool.py` 中的 VERSION 与 DIGESTS。检查配置字段、生成路径、所有权标记和锁文件变化，更新文档与测试。项目适配集中在同目录的 project_sync.py。保留旧版缓存供回退。
+3. 用临时目录分别验证双端、三端的新装、旧版升级、私人设置保留、重复同步、缺网及错误校验值，再运行 `./scripts/validate.sh` 和三平台 CI。检查实际客户端能否识别规则、技能、Hook 和 MCP。
+4. 业务项目先保存当前代码和共享配置的 Git 快照，另行备份被忽略的个人设置与本机同步记录。在已验证的模板版本中执行下列命令。预览会显示版本变化，若没有目标版本的程序，客户端生成预览会延后。
+
+```bash
+python3 scripts/install.py update --target ../my-project
+python3 scripts/install.py update --target ../my-project --apply --yes
+cd ../my-project
+python3 .ai/agent.py doctor
+python3 .ai/agent.py check
+```
+
+5. 遇到回归时保留升级后的工作备份，撤回仅与升级相关的提交，恢复对应的本机设置及指纹，再用原版入口执行 preview、sync、check。核对陈旧文件归属，保留私人资源。恢复时不要覆盖后续业务改动或交接记录。
+
+项目自己的规则、技能和角色直接维护在 .ai 下。多项目通用的合并策略、路径处理和检查优先放入模板适配层。涉及上游生成器行为时，先用无私有信息的最小项目复现，向 [Rulesync Issues](https://github.com/dyoshikawa/rulesync/issues) 提交环境、命令、预期和实际输出，必要时贡献 PR。紧急修复可以在独立 fork 维护最小补丁，使用独立版本号，显式替换下载来源、平台校验值和测试，避免与官方版本混用。上游合并并发布后切回官方版本。不要直接修改缓存程序或生成的客户端副本。
+
 ## Cross-Agent Synchronization
 
 `skills/multi-agent-sync/` 是可单独复制的分发包。共享源在 `skills/` 和

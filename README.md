@@ -21,13 +21,15 @@ skills/ + templates/ + profiles/ + docs source
 
 ## 要求
 
+新项目的初始化、同步和工作流使用 Python 3.10+ 和固定版本的 Rulesync。可直接在 PowerShell、macOS 或 Linux 终端运行。下表也列出了旧版组件和模板仓库本身的工具要求。
+
 | 工具 | 要求 |
 | --- | --- |
 | Python | 3.10+ |
 | Git | 建议安装；安全审计需要 |
-| Bash | Linux、macOS、WSL 或 Git Bash |
+| Bash | 旧版 Shell 组件及仓库验证需要 |
 | ripgrep (`rg`) | strict env 检查需要 |
-| Perl | workflow 状态与安全检测需要 |
+| Perl | 旧版工作流与安全检测需要 |
 
 ## 快速开始
 
@@ -52,6 +54,20 @@ python3 .ai/agent.py preview
 python3 .ai/agent.py sync
 python3 .ai/agent.py check
 ```
+
+Windows PowerShell 可使用 `py -3` 或 `python` 替换 `python3`。用 `python3 .ai/agent.py doctor` 确认解释器、平台和 Rulesync 版本。参见[平台与版本维护指南](docs/PORTABILITY.md)。
+
+### 从需求到交接
+
+小修复登记任务并做针对性检查。新功能和跨模块重构使用 development，明确要求发版时使用 release。完整流程通过同一任务编号恢复。示例在目标项目根目录执行。
+
+```bash
+python3 .ai/agent.py workflow open development T-01
+python3 .ai/agent.py workflow start development T-01 P0
+python3 .ai/agent.py workflow show development T-01
+```
+
+按 `.ai/guides/development.md` 逐阶段完成任务。审阅并配置 `.ai/verification.json` 后，使用 `python3 .ai/agent.py verify --run development T-01` 记录实际验证结果。单独执行 verify 可验证项目。check 仅检查配置，业务检查列表为空时 verify 返回非零。
 
 安装器在临时目录内检查差异，冲突会列出路径并阻止写入。遇到问题请查阅[详细指南](docs/USER_GUIDE.html)。
 

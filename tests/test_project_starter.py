@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "templates/starter/ai/scripts"))
+sys.path.insert(0, str(ROOT / "skills/workflow-todo-state/scripts"))
 import rulesync_tool as tool
 from starter_checks import memory, source_files, task_table
 
@@ -279,3 +280,181 @@ class StarterTests(unittest.TestCase):
         manifest.write_text(manifest.read_text(encoding="utf-8").replace("dependsOn: []", "dependsOn:\n    - Skill/digest"),
                             encoding="utf-8")
         self.assertIn("dependency cycle", self.agent("check", ok=False))
+
+    def cli(self, *args: str, ok: bool = True) -> str:
+        return self.execute(self.project / ".ai/agent.py", *args, ok=ok)
+
+    def test_platform_asset_selection_and_unsupported_download(self) -> None:
+        for system, machine, asset in (
+            ("Darwin", "arm64", "rulesync-darwin-arm64"),
+            ("Darwin", "x86_64", "rulesync-darwin-x64"),
+            ("Linux", "x86_64", "rulesync-linux-x64"),
+            ("Linux", "aarch64", "rulesync-linux-arm64"),
+            ("Windows", "AMD64", "rulesync-windows-x64.exe"),
+        ):
+            with patch.object(tool.platform, "system", return_value=system), \
+                    patch.object(tool.platform, "machine", return_value=machine):
+                self.assertEqual(tool.asset_name(), asset)
+                self.assertIn(asset, tool.DIGESTS)
+        with patch.object(tool, "asset_name", return_value="rulesync-windows-arm64.exe"), \
+                patch.object(tool.shutil, "which", return_value="rulesync"), \
+                patch.object(tool.subprocess, "run") as run, patch.object(tool, "urlopen") as request:
+            run.return_value = subprocess.CompletedProcess([], 0, b"v0.0.0")
+            with self.assertRaisesRegex(ValueError, "No pinned download"):
+                tool.resolve(download=True)
+            run.return_value = subprocess.CompletedProcess([], 0, tool.VERSION.encode())
+            self.assertEqual(Path(tool.resolve(download=True)).name, "rulesync")
+            request.assert_not_called()
+
+    def test_state_recovery_waiver_and_legacy_markers(self) -> None:
+        from workflow_state import State
+        original = (ROOT / "templates/agent-shared/workflows/shared-assets/state-template.md").read_text("utf-8")
+        state = State(original.replace(" {not_started}", ""))
+        state = State(state.transition("start", "P0"))
+        state = State(state.transition("block", "P0", "waiting"))
+        self.assertEqual(state.meta["blocked_reason"], "waiting")
+        state = State(state.transition("start", "P0"))
+        state = State(state.transition("complete", "P0"))
+        state = State(state.transition("skip", "P1", "covered"))
+        state = State(state.transition("start", "P2"))
+        with self.assertRaisesRegex(ValueError, "quality_gate"):
+            state.transition("complete", "P2")
+        state.set("quality_gate", "waived")
+        for owner, due in (("", "2099-01-01"), ("owner", ""), ("owner", "2000-01-01")):
+            state.set("quality_gate_owner", owner)
+            state.set("quality_gate_due", due)
+            with self.assertRaises(ValueError):
+                state.transition("complete", "P2")
+        state.set("quality_gate_due", "2099-01-01")
+        self.assertEqual(State(state.transition("complete", "P2")).current, "done")
+        with self.assertRaisesRegex(ValueError, "duplicate phase"):
+            State(original.replace("[P2]", "[P1]"))
+        with self.assertRaisesRegex(ValueError, "inconsistent"):
+            State(original.replace("current_phase: P0", "current_phase: P1"))
+
+    def test_verification_contract(self) -> None:
+        from verification import commands
+        config = ".ai/verification.json"
+        check = {"name": "suite", "command": {"default": ["go", "test"], "windows": ["npm.cmd", "test"]}}
+        self.write(config, json.dumps({"checks": [check]}))
+        for platform, executable in (("darwin", "go"), ("linux", "go"), ("win32", "npm.cmd")):
+            with patch.object(sys, "platform", platform):
+                self.assertEqual(commands(self.project)["suite"][0], executable)
+        for invalid in ([check, check], [{"name": "test", "command": "echo test"}],
+                        [{"name": "test", "command": []}], [{"name": "test", "command": {"win": ["run"]}}]):
+            self.write(config, json.dumps({"checks": invalid}))
+            with self.assertRaises(ValueError):
+                commands(self.project)
+
+    def test_no_shell_tools_and_native_hook(self) -> None:
+        self.project = self.base / "中文 project"
+        with patch.dict(os.environ, PATH=str(self.base)):
+            self.require_cli()  # Needs the standalone cache, independent of any PATH shim.
+            self.init("--apply", "--yes", "--with-codebuddy")
+            self.assertIn(tool.VERSION, self.cli("doctor"))
+            for action in ("preview", "sync", "check"):
+                self.agent(action)
+            self.cli("workflow", "open", "shared-assets", "任务-01")
+            for phase in ("P0", "P1", "P2"):
+                self.cli("workflow", "start", "shared-assets", "任务-01", phase)
+                self.cli("workflow", "complete", "shared-assets", "任务-01", phase)
+            self.assertFalse((self.project / ".ai/scripts/todo-state.sh").exists())
+            settings = json.loads((self.project / ".codex/hooks.json").read_bytes())
+            command = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+            self.assertIn(Path(sys.executable).as_posix(), command)
+            self.assertNotIn(str(self.base), (self.project / ".ai/hooks.jsonc").read_text("utf-8"))
+            import shlex
+            invocation = command if os.name == "nt" else shlex.split(command)
+            result = subprocess.run(invocation, cwd=self.base, capture_output=True, check=True)
+            self.assertIn(b"Learnings Reminder", result.stdout)
+
+    def test_portable_crlf_checkout_and_version_preview(self) -> None:
+        self.require_cli()
+        self.write("AGENTS.md", "# project\r\nIndependent text.\r\n")
+        self.init("--apply", "--yes")
+        for name in (".ai/agent.py", ".ai/guides/workflow-routing.md", ".ai/skills/digest/SKILL.md",
+                     ".agents/skills/digest/SKILL.md", "AGENTS.md", "docs/ai/tasks.md"):
+            path = self.project / name
+            path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+        first = files(self.project)
+        self.agent("check")
+        self.agent("sync")
+        self.init("--apply", "--yes")
+        self.assertEqual(first, files(self.project))
+        state = self.project / ".agent-template-kits/install-state.json"
+        data = json.loads(state.read_bytes())
+        data["rulesync_version"] = "1.0.0"
+        state.write_text(json.dumps(data), encoding="utf-8")
+        before = files(self.project)
+        self.assertIn(f"1.0.0 -> {tool.VERSION}", self.init())
+        self.assertEqual(before, files(self.project))
+        self.execute(INSTALL, "update", "--target", str(self.project), "--offline", "--apply", "--yes")
+        self.assertEqual(json.loads(state.read_bytes())["rulesync_version"], tool.VERSION)
+
+    def test_relocated_project_preserves_personal_hooks(self) -> None:
+        self.require_cli()
+        self.init("--apply", "--yes", "--with-codebuddy")
+        old = self.project
+        self.project = self.base / "项目 moved"
+        old.rename(self.project)
+        names = (".claude/settings.json", ".codex/hooks.json", ".codebuddy/settings.json")
+        for name in names:
+            settings = json.loads((self.project / name).read_bytes())
+            settings["hooks"]["SessionStart"].append({"hooks": [{"type": "command", "command": "echo private"}]})
+            self.write(name, json.dumps(settings))
+        self.agent("sync")
+        self.agent("sync")
+        self.agent("check")
+        for name in names:
+            body = (self.project / name).read_text("utf-8")
+            self.assertEqual(body.count("echo private"), 1)
+            self.assertEqual(body.count("read_learnings.py"), 1)
+            self.assertNotIn(old.name, body)
+
+    def test_workflow_and_verify_handoff(self) -> None:
+        self.require_cli()
+        self.init("--apply", "--yes")
+        routes = (self.project / ".ai/guides/workflow-routing.md").read_text("utf-8")
+        self.assertIn("小修复", routes)
+        self.assertIn("明确要求", routes)
+        run = ("development", "T-01")
+        self.cli("workflow", "open", *run)
+        self.cli("workflow", "start", *run, "P1", ok=False)
+        self.cli("workflow", "complete", *run, "P0", ok=False)
+        self.cli("workflow", "start", *run, "P0")
+        self.cli("workflow", "block", *run, "P0", "等待确认")
+        before = files(self.project)
+        self.assertIn("blocked_reason", self.cli("workflow", "open", *run))
+        self.assertEqual(files(self.project), before)
+        self.cli("workflow", "complete", *run, "P0", ok=False)
+        self.cli("workflow", "open", "release", "../outside", ok=False)
+        for i in range(6):
+            self.cli("workflow", "start", *run, f"P{i}")
+            if i < 5:
+                self.cli("workflow", "complete", *run, f"P{i}")
+        self.cli("workflow", "skip", *run, "P5", "no", ok=False)
+        self.assertIn("No checks configured", self.cli("verify", "--run", *run, ok=False))
+        self.cli("workflow", "complete", *run, "P5", ok=False)
+        self.write("proof.py", "from pathlib import Path\nPath('proof.txt').write_text('verified')\n")
+        config = ".ai/verification.json"
+        self.write(config, json.dumps({"checks": [{"name": "suite", "command": ["python", "proof.py"]}]}))
+        self.agent("check")
+        self.agent("preview")
+        self.agent("sync")
+        self.init("--apply", "--yes")
+        self.assertFalse((self.project / "proof.txt").exists())
+        self.cli("verify", "--run", *run)
+        self.assertTrue((self.project / "proof.txt").exists())
+        for argv in (["python", "-c", "raise SystemExit(7)"], ["missing-atk-command"]):
+            self.write(config, json.dumps({"checks": [{"name": "build", "command": argv}]}))
+            self.assertIn("[FAIL] build", self.cli("verify", "--run", *run, ok=False))
+            self.assertIn("quality_gate: failed", self.cli("workflow", "show", *run))
+            self.cli("workflow", "complete", *run, "P5", ok=False)
+        self.write(config, json.dumps({"checks": [{"name": "test", "command": ["python", "proof.py"]}]}))
+        self.cli("verify", "--run", *run)
+        self.assertIn("done complete", self.cli("workflow", "complete", *run, "P5"))
+        self.cli("workflow", "open", "release", "v1")
+        self.cli("workflow", "start", "release", "v1", "P0")
+        status = self.project / "workspace/workflow-runs/release-v1.workflow.md"
+        status.write_text(status.read_text("utf-8").replace("[P1]", "[P0]"), encoding="utf-8")
+        self.assertIn("duplicate phase", self.agent("check", ok=False))
