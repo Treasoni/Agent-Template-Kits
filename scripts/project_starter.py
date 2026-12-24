@@ -15,6 +15,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(STARTER / "ai/scripts"))
 sys.path.insert(0, str(WORKFLOW / "scripts"))
 sys.path.append(str(ROOT / "skills/multi-agent-sync/scripts"))
+import jsonc
 from project_files import Project, digest, encode, normalized
 from project_sync import CLIENTS, DIRECTORIES, INDEX, ROUTES, configuration, load_sources, prepare, protect_local_settings
 from rulesync_tool import CURRENT, LOCK, LOCK_DATA, STATE, parse_lock, resolve
@@ -155,17 +156,13 @@ def seed(project: Project, previous: dict, codebuddy: bool, *, follow_template: 
         for name in ("rulesync.jsonc", INDEX):
             if project.original_bytes(name) is not None:
                 conflicts.append(name)
-        config = json.loads((STARTER / "rulesync.jsonc").read_bytes())
-    else:
-        configuration(project.stage)
-        config = json.loads((project.stage / "rulesync.jsonc").read_bytes())
+        project.put("rulesync.jsonc", (STARTER / "rulesync.jsonc").read_bytes())
     if conflicts:
         raise ValueError("\n".join(f"[CONFLICT] {name}" for name in conflicts))
-    if codebuddy and "codebuddy" not in config["targets"]:
-        config["targets"].append("codebuddy")
-        project.put("rulesync.jsonc", encode(config))
-    elif not previous:
-        project.put("rulesync.jsonc", encode(config))
+    targets = configuration(project.stage)
+    if codebuddy and "codebuddy" not in targets:
+        project.put("rulesync.jsonc", jsonc.add_codebuddy((project.stage / "rulesync.jsonc").read_bytes()))
+        targets = configuration(project.stage)
     old_ignore = project.original_bytes(".gitignore") or b""
     lines = old_ignore.decode("utf-8").splitlines()
     missing = [p for p in IGNORE.splitlines() if p not in lines]
@@ -174,7 +171,7 @@ def seed(project: Project, previous: dict, codebuddy: bool, *, follow_template: 
         project.put(".gitignore", old_ignore + extra.encode())
     return {"schema_version": 3, "mode": "rulesync", "rulesync_version": lock["current"]["version"],
             "rulesync_override": override,
-            "targets": config["targets"], "managed_files": updated}
+            "targets": targets, "managed_files": updated}
 
 
 def install(target: Path, *, apply: bool, codebuddy: bool, offline: bool, update: bool = False,

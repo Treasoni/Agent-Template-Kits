@@ -704,3 +704,33 @@ p.finish(True)
         self.write(".ai/hooks.jsonc", '{"hooks":{"stop":[{"type":"command",'
                    '"command":"python3 .ai/hooks/post_conversation.py"}]}}')
         self.assertIn("post_conversation.py", self.agent("check", ok=False))
+
+    def test_jsonc_sources_preserve_comments_and_strings_across_update(self) -> None:
+        self.require_cli()
+        self.init("--apply", "--yes")
+        name = "rulesync.jsonc"
+        raw = (self.project / name).read_text("utf-8").replace(
+            '"targets": ["codexcli", "claudecode"]',
+            '// "targets": [ignored]\n  "targets": /* clients */ ["codexcli", "claudecode", /* end */ ]')
+        self.write(name, raw)
+        hooks = (self.project / ".ai/hooks.jsonc").read_text("utf-8").replace(
+            '"command":', '"command": /* launcher */ ')
+        self.write(".ai/hooks.jsonc", "// hooks\n" + hooks)
+        url = 'https://example.org/v1/*literal*/?q=",}"'
+        config = '{"mcpServers": {"demo":{"command":"demo", "args": [' + json.dumps(url) + ',],},}, // end\n}'
+        self.write(".ai/mcp.jsonc", config)
+        before = files(self.project)
+        self.agent("preview")
+        self.assertEqual(files(self.project), before)
+        self.agent("sync")
+        self.agent("check")
+        self.init("--with-codebuddy", "--apply", "--yes")
+        self.agent("check")
+        self.assertEqual((self.project / name).read_text("utf-8"), raw.replace('"claudecode",', '"claudecode", "codebuddy",'))
+        for key in (".ai/mcp.jsonc", ".ai/hooks.jsonc"):
+            self.assertEqual((self.project / key).read_bytes(), before[key])
+        self.assertEqual(json.loads((self.project / ".mcp.json").read_bytes())["mcpServers"]["demo"]["args"], [url])
+        self.assertIn(b" -X utf8 ", (self.project / ".codebuddy/settings.json").read_bytes())
+        for bad in ('{"hooks": {}, "hooks": {}}', '{"hooks": {} /*'):
+            self.write(".ai/hooks.jsonc", bad)
+            self.assertIn("hooks.jsonc", self.agent("check", ok=False))

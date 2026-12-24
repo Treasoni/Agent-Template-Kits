@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import jsonc
 from managed_settings import HOOKS, MCP, merge_hooks, merge_servers, retire
 from project_files import Project, digest, encode, normalized, safe_path
 from project_workflow import health
@@ -63,7 +64,7 @@ def load_sources(project: Project) -> None:
 
 
 def configuration(stage: Path) -> list[str]:
-    config = json.loads((stage / "rulesync.jsonc").read_bytes())
+    config = jsonc.loads((stage / "rulesync.jsonc").read_bytes(), "rulesync.jsonc")
     # Avoid global generation, overlays, deletion and writes outside the rehearsal.
     fixed = {
         "inputRoots": ["./.ai"], "outputRoots": ["."], "global": False, "delete": False,
@@ -173,14 +174,18 @@ def generate(project: Project, tool: str, action: str, targets: list[str], prune
     command = [tool, "generate"]
     if version != "53.0.0":
         command.append("--strict")
-    hooks = stage / ".ai/hooks.jsonc"
-    shared = hooks.read_bytes() if hooks.is_file() else None
+    shared = {}
+    for name in ("rulesync.jsonc", ".ai/hooks.jsonc", ".ai/mcp.jsonc"):
+        if (stage / name).is_file():
+            shared[name] = (stage / name).read_bytes()
+            value = jsonc.loads(shared[name], name)
+            project.put(name, json.dumps(value, ensure_ascii=False).encode())
     replacements = local_hooks(project)
     run(stage, command, private=True)
     run(stage, [*command, "--check"], private=True)
     run(stage, [tool, "doctor", "--strict"], private=True)
-    if shared is not None:
-        project.put(".ai/hooks.jsonc", shared)
+    for name, data in shared.items():
+        project.put(name, data)
     known = json.loads(project.original_bytes(LOCAL) or b"{}")
     if not isinstance(known, dict):
         raise ValueError(f"Invalid {LOCAL}")
