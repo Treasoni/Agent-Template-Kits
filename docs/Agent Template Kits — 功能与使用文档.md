@@ -234,6 +234,20 @@ python3 .ai/agent.py preview
 python3 .ai/agent.py check
 ```
 
+### 清理与中断恢复
+
+删除或改名后，普通同步会保留旧资源并显示 `[STALE]`，check 返回非零。先审阅预览清单，确认后执行清理。工具按文件、入口标记区、Hook 或 MCP 服务核对指纹，保留私人扩展。旧版本没有指纹的自定义 Hook 需单独核对。清理后重载客户端。
+
+```bash
+python3 .ai/agent.py preview --prune
+python3 .ai/agent.py sync --prune
+python3 .ai/agent.py check
+```
+
+写入会加锁，异常时尝试回滚。进程中断后先运行 `python3 .ai/agent.py recover`，核对清单后追加 `--apply`。首次初始化未完成可在模板仓库使用 `python3 scripts/install.py recover --target ../my-project`，确认后同样追加 `--apply`。中断后发生人工改动时先备份并核对冲突。不要提交或分享 `.agent-template-kits/local/`。
+
+三个 JSONC 配置文件支持注释和尾逗号。check 会检查运行文件命名、内置 Hook 脚本以及本机配置是否已被 Git 跟踪。索引冲突处理见[可移植性说明](PORTABILITY.md)。
+
 ### 分级工作流与质量检查
 
 小修复和文档调整轻量登记、验证并交接。新功能、复杂修改、跨模块重构依次完成需求确认、方案设计、开发实施、测试验证、审查验收、完成交接。仅在用户明确要求发布时启动 release，核对版本、变更、回滚与授权。流程不会自动提交、打标签、推送或部署。
@@ -261,14 +275,14 @@ python3 .ai/agent.py workflow show development T-01
 
 只在可信项目运行 `python3 .ai/agent.py verify`。它先执行 check，再在项目根目录按顺序运行参数数组，默认不启用 Shell。python 和 python3 使用当前解释器。空配置、命令缺失和执行失败均返回非零。check、同步和安装不会执行这些业务命令。
 
-完整任务使用 `python3 .ai/agent.py verify --run development T-01` 记录验证结果。发版时将 development 替换为 release。结果影响最终阶段的完成条件，改动后应重验。临时豁免须在运行文件头部写明 quality_gate 为 waived、quality_gate_owner 负责人和 quality_gate_due 截止日（YYYY-MM-DD），在正文说明原因与补验计划。配置流程 shared-assets 的最终检查使用 check。
+完整任务使用 `python3 .ai/agent.py verify --run development T-01` 记录验证结果。发版时将 development 替换为 release。开发 P3 和发布 P2 在完成或跳过时检查质量记录，后续阶段在开始、恢复和完成时重新核对。验证失败或输入变化后需要重新运行带任务编号的验证。Git 项目比较已跟踪及未忽略的工作文件，非 Git 项目跳过常见构建、依赖和缓存目录。文档交接可以更新 `docs/ai/` 和运行记录。验证期间不要修改源码，构建产物应放在忽略目录。临时豁免须在运行文件头部写明 quality_gate 为 waived、quality_gate_owner 负责人和 quality_gate_due 截止日（YYYY-MM-DD），在正文说明原因与补验计划。配置流程 shared-assets 的最终检查使用 check。
 
 ### 安装、冲突和离线使用
 
 - 独立程序覆盖 macOS 和 Linux 的 arm64、x64 以及 Windows x64。Windows ARM64 需预先在 PATH 提供兼容的锁定版本。用 doctor 检查本机环境。内置 Hook 根据本机解释器生成，移动目录后重新同步。
 - 上游发布新版时，先在模板分支升级锁定版本与各平台校验值，回归通过后由各业务项目选择更新时机。详见[升级、回退和扩展方法](PORTABILITY.md)。
 - 独立程序缓存于用户主目录的 `.cache/agent-template-kits/<版本>/`。缺少可用程序时，安装预览只列出模板和客户端，实际应用前再核对生成文件。新克隆执行 sync 时也可下载。preview 和 check 不会下载。
-- 将公共源、七份记忆、项目入口、rulesync.jsonc 和 `.agent-template-kits/install-state.json` 纳入版本管理。本机生成记录、客户端配置和工作流运行文件由 .gitignore 排除。保留客户端的本地扩展，移除或改名后手动核对旧文件。
+- 将公共源、七份记忆、项目入口、rulesync.jsonc 和 `.agent-template-kits/install-state.json` 纳入版本管理。本机生成记录、客户端配置和工作流运行文件由 .gitignore 排除。保留客户端的本地扩展，移除或改名时先核对清理预览。
 - 目标已有手写入口时保留原文。遇到同名技能、已有共享源或用户修改的生成区冲突，先比对提示路径，将应共享的调整合并到公共源，把个人内容留在标记外或单独文件，再重新预览。
 - 更新时从模板仓库执行 `python3 scripts/install.py update --target ../my-project`，核对后追加 `--apply --yes`。已填写的文档和经验保留，双方同时修改的模板文件需要手动合并。原 Python 多端同步项目继续使用自己的入口，不运行 init。
 

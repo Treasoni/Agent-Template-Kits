@@ -26,6 +26,13 @@
 - 新增 `--use-detected` 自动选择和重复 `--profile NAME` 手动选择；默认 dry-run，`--apply` 会要求确认，非交互环境需显式 `--yes`。
 - 新增 Cursor、Gemini CLI、GitHub Copilot、Cline、Roo Code、Windsurf、OpenCode、Qwen Code 等内置 profile。
 
+### 修复
+
+- 新项目预检 Git 已跟踪的本机 Hook 和设置文件，避免将本机路径写入共享配置。增加受管退役项预览、显式清理、并发写入保护和中断恢复。
+- 开发 P3、发布 P2 及后续阶段校验任务验证记录。源码、验证配置变化或验证失败后需要重验。
+- 修复 JSONC 注释与尾逗号兼容性，检查无效运行路径和缺失的内置 Hook。旧安装器更新不再遍历无关业务依赖。
+- 扩展三平台 CI 的原生验证与清理覆盖，要求使用实际 Rulesync 执行集成测试。
+
 ### 兼容性与行为
 
 - `skills/` 现在只保存可分发的 canonical package；`.agents/skills/`、`.claude/skills/` 和 `.codebuddy/skills/` 是 clone 后生成且不提交的本地 runtime，不再使用 tracked symlink 或 runtime 反向充当源码。

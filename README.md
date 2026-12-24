@@ -57,6 +57,10 @@ python3 .ai/agent.py check
 
 Windows PowerShell 可使用 `py -3` 或 `python` 替换 `python3`。用 `python3 .ai/agent.py doctor` 确认解释器、平台和 Rulesync 版本。参见[平台与版本维护指南](docs/PORTABILITY.md)。
 
+移除技能、角色、Hook 或 MCP 后，默认同步保留旧资源，`check` 会提示 `[STALE]`。用 `python3 .ai/agent.py preview --prune` 核对，再用 `python3 .ai/agent.py sync --prune` 清理未修改的受管项。Git 已跟踪本机 Hook 配置时，先按[迁移说明](docs/PORTABILITY.md)处理。
+
+遇到中断，运行 `python3 .ai/agent.py recover` 预览恢复清单，确认后追加 `--apply`。首次安装未完成可在模板仓库使用 `python3 scripts/install.py recover --target ../my-project`。
+
 ### 从需求到交接
 
 小修复登记任务并做针对性检查。新功能和跨模块重构使用 development，明确要求发版时使用 release。完整流程通过同一任务编号恢复。示例在目标项目根目录执行。
@@ -67,7 +71,7 @@ python3 .ai/agent.py workflow start development T-01 P0
 python3 .ai/agent.py workflow show development T-01
 ```
 
-按 `.ai/guides/development.md` 逐阶段完成任务。审阅并配置 `.ai/verification.json` 后，使用 `python3 .ai/agent.py verify --run development T-01` 记录实际验证结果。单独执行 verify 可验证项目。check 仅检查配置，业务检查列表为空时 verify 返回非零。
+按 `.ai/guides/development.md` 逐阶段完成任务。审阅并配置 `.ai/verification.json` 后，使用 `python3 .ai/agent.py verify --run development T-01` 记录实际验证结果。开发 P3、发布 P2 必须取得有效验证记录或登记限时豁免后才能推进。源码或验证配置变化、验证失败后需重新验证。单独执行 verify 可验证项目。check 仅检查配置，业务检查列表为空时 verify 返回非零。
 
 安装器在临时目录内检查差异，冲突会列出路径并阻止写入。遇到问题请查阅[详细指南](docs/USER_GUIDE.html)。
 

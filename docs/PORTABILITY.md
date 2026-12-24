@@ -24,6 +24,14 @@ py -3 .ai/agent.py check
 
 共享文本兼容 LF 和 CRLF，二进制资源仍按字节比较。内置 Hook 的绝对路径仅在本机客户端配置中生成。移动项目或更换解释器后重新运行 sync。新机器先执行一次允许下载的 sync，离线使用需预备已校验的缓存或同版本可执行文件。
 
+## 本机配置与更新保护
+
+- 内置 Hook 和锁文件包含解释器路径。项目在 Git 工作区内时，需要可用的 Git 检查索引，包含上级目录是仓库的情形。若客户端设置、Hook 锁或本机归属记录已被跟踪，先备份私人信息，将团队配置迁到 `.ai/`。与团队确认后仅对报错路径执行例如 `git rm --cached -- .claude/settings.json`，检查暂存差异及忽略规则，再重新预览。模板不会修改 Git 索引。
+- 共享的 `rulesync.jsonc`、`.ai/hooks.jsonc` 和 `.ai/mcp.jsonc` 支持行注释、块注释与尾逗号。只在临时目录内转换格式和渲染本机命令。自检会检查内置 Hook 的脚本和工作流运行文件的命名规则。
+- 删除或重命名资源后，先预览 `python3 .ai/agent.py preview --prune`，核对后运行 `python3 .ai/agent.py sync --prune` 和 `python3 .ai/agent.py check`。默认保留旧资源。旧版缺少单条指纹的自定义 Hook 需人工核对，尤其是 CodeBuddy 的原有命令。未识别的本地条目会保留。
+- 初始化、同步与项目版本切换在写入前加本机锁并保存恢复记录。普通写入异常会尝试回滚。进程中断后先运行 `python3 .ai/agent.py recover`，核对后追加 `--apply`。若安装尚未完成，从模板使用 `python3 scripts/install.py recover --target ../my-project` 及其 `--apply` 模式。中断后另有改动时先备份并解决冲突。`.agent-template-kits/local/` 可能包含临时私人配置，禁止分享或提交。
+- 旧组件安装器只在布局和组件涉及的目录内演练更新。业务源码、依赖或虚拟环境中的无关链接不影响更新，受管目录中的符号链接和 Windows 重解析点仍会被拒绝。
+
 ## Rulesync 升级、回退和功能扩展
 
 模板使用 `templates/starter/ai/rulesync.lock.json`，独立项目使用 `.ai/rulesync.lock.json`。current 记录版本和五个平台的 SHA-256，history 保存历史版本。两个入口共用同一套命令，按需执行其中一条。
