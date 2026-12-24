@@ -19,7 +19,20 @@ sys.dont_write_bytecode = True
 AI = Path(__file__).resolve().parent
 ROOT = AI.parent
 sys.path.insert(0, str(AI / "scripts"))
-from project_files import Project
+from project_files import Project, recover, require_clean
+
+# Recovery must also work if an interrupted update left incompatible imports.
+if __name__ == "__main__":
+    try:
+        if sys.argv[1:2] == ["recover"]:
+            recovery = argparse.ArgumentParser(prog="agent.py recover")
+            recovery.add_argument("--apply", action="store_true")
+            recover(ROOT, recovery.parse_args(sys.argv[2:]).apply)
+            raise SystemExit(0)
+        require_clean(ROOT)
+    except (ValueError, OSError) as error:
+        raise SystemExit(f"[ERROR] {error}")
+
 from project_sync import DIRECTORIES, load_sources, prepare
 from project_workflow import Run
 from rulesync_tool import VERSION, asset_name, resolve
@@ -94,6 +107,7 @@ def verify_project(target: list[str] | None) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
+    actions.add_parser("recover", help="Preview an interrupted write or restore with --apply")
     rulesync_updates.configure(actions.add_parser("rulesync", help="Check, upgrade or roll back Rulesync"))
     for name in ("preview", "sync", "check", "doctor", "verify"):
         command = actions.add_parser(name)

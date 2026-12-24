@@ -481,3 +481,72 @@ class StarterTests(unittest.TestCase):
         for action in ("check", "preview", "sync"):
             self.assertIn(names[0], self.agent(action, ok=False))
         self.assertEqual(before, files(self.project))
+
+    def test_interrupted_write_requires_review_and_recovery(self) -> None:
+        from project_files import JOURNAL, Project, writer
+
+        original = self.write("a.md", "original")
+        self.write("b.md", "retiring")
+        original_mode = original.stat().st_mode
+        stage = self.base / "stage"
+        program = """
+import sys, os
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import project_files as f
+p = f.Project(Path(sys.argv[2]), Path(sys.argv[3]))
+p.put("a.md", b"after")
+p.put("c.md", b"new")
+p.remove("b.md")
+real = Path.unlink
+def crash(path, *args, **kwargs):
+    real(path, *args, **kwargs)
+    if path.name == "b.md":
+        os._exit(71)
+Path.unlink = crash
+p.finish(True)
+"""
+        result = subprocess.run([sys.executable, "-B", "-c", program, TEMPLATE / "ai/scripts", self.project, stage])
+        self.assertEqual(result.returncode, 71)
+        self.assertTrue((self.project / JOURNAL).exists())
+        self.assertEqual(original.read_bytes(), b"after")
+        with self.assertRaisesRegex(ValueError, "recover"):
+            Project(self.project, stage)
+        command = ["recover", "--target", str(self.project)]
+        before = files(self.project)
+        self.assertIn("[DRY RUN]", self.execute(INSTALL, *command))
+        self.assertEqual(files(self.project), before)
+        self.write("c.md", "personal")
+        self.assertIn("[CONFLICT]", self.execute(INSTALL, *command, "--apply", ok=False))
+        self.assertEqual(original.read_bytes(), b"after")
+        self.write("c.md", "new")
+        with writer(self.project):
+            self.assertIn("in progress", self.execute(INSTALL, *command, "--apply", ok=False))
+        self.write(".ai/agent.py", (TEMPLATE / "ai/agent.py").read_text(encoding="utf-8"))
+        self.write(".ai/scripts/project_files.py", (TEMPLATE / "ai/scripts/project_files.py").read_text(encoding="utf-8"))
+        self.assertIn("recover", self.cli("sync", ok=False))
+        self.assertIn("Restored", self.cli("recover", "--apply"))
+        self.assertEqual(original.read_bytes(), b"original")
+        self.assertEqual(original.stat().st_mode, original_mode)
+        self.assertEqual((self.project / "b.md").read_bytes(), b"retiring")
+        self.assertFalse((self.project / "c.md").exists())
+        self.assertFalse((self.project / JOURNAL).exists())
+
+    def test_failed_write_rolls_back_immediately(self) -> None:
+        import project_files as f
+
+        original = self.write("a.md", "before")
+        project = f.Project(self.project, self.base / "stage")
+        project.put("a.md", b"after")
+        project.put("b.md", b"fail")
+        real = f.atomic
+
+        def fail(path: Path, data: bytes, mode: int) -> None:
+            if path.name == "b.md":
+                raise OSError("no space")
+            real(path, data, mode)
+
+        with patch.object(f, "atomic", fail), self.assertRaisesRegex(OSError, "no space"):
+            project.finish(True)
+        self.assertEqual(original.read_bytes(), b"before")
+        self.assertFalse((self.project / f.JOURNAL).exists())

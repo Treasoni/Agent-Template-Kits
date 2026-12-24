@@ -26,6 +26,7 @@ SCRIPTS = {
     "manifest": PLATFORM / "manifest-registry.py",
 }
 IGNORE = """\
+/.agent-template-kits/local/
 /.agent-template-kits/rulesync-state.json
 /workspace/workflow-runs/
 /.ai/**/__pycache__/

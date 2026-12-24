@@ -175,5 +175,5 @@ def manage(args: argparse.Namespace, *, template_test: Callable[[str, bytes], No
                 "manifest": root / ".ai/platform/manifest-registry.py",
             }
             prepare(project, tool, "sync", scripts)
-        project.finish(True, () if template else DIRECTORIES)
+        project.finish(True, () if template else DIRECTORIES, single=template)
         print(f"[OK] Rulesync {candidate['version']}")

@@ -728,6 +728,18 @@ def update_main(argv: list[str] | None = None) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments[:1] == ["recover"]:
+        parser = argparse.ArgumentParser(prog="install.py recover")
+        parser.add_argument("--target", type=Path, required=True)
+        parser.add_argument("--apply", action="store_true")
+        args = parser.parse_args(arguments[1:])
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "templates/starter/ai/scripts"))
+        from project_files import recover
+        try:
+            recover(args.target.expanduser().resolve(), args.apply)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        return 0
     if arguments[:1] == ["rulesync"]:
         import project_starter
         return project_starter.rulesync_main(arguments[1:])
