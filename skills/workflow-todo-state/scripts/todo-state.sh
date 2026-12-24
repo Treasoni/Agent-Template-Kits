@@ -195,7 +195,7 @@ frontmatter_value() {
     in_frontmatter && $0 == "---" { exit }
     in_frontmatter && index($0, key ":") == 1 {
       value = substr($0, length(key) + 2)
-      gsub(/^[[:space:]\"]+|[[:space:]\"]+$/, "", value)
+      gsub(/^[[:space:]"]+|[[:space:]"]+$/, "", value)
       print value
       exit
     }

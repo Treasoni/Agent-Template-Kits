@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import importlib.util
+import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -188,6 +190,46 @@ class QualityGuardTests(unittest.TestCase):
         self.assertEqual(allowed_results, [1, 1, 1])
         self.assertEqual(repeated.returncode, 0)
         self.assertIn("local-credential-ignore-block-already-present", repeated.stdout)
+
+    def test_strict_env_check_supports_crlf_and_drive_colons(self) -> None:
+        for source in (".codex", "templates/env/codex", "templates/env/claude"):
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as directory:
+                project = Path(directory) / ("demo" if os.name == "nt" else "D: demo")
+                script = project / ".agent/scripts/check-env-template.sh"
+                script.parent.mkdir(parents=True)
+                shutil.copyfile(ROOT / source / "scripts/check-env-template.sh", script)
+                (project / ".gitignore").write_bytes(b".env\r\n.env.local\r\n")
+                (project / ".env.example").write_bytes(b"APP_PORT=3000\r\n")
+                (project / "app.sh").write_bytes(
+                    b'LOCAL_PATH=here\r\necho "${LOCAL_PATH} ${APP_PORT}"\r\n')
+                cmd = ["bash", str(script), "--strict"]
+                good = subprocess.run(cmd, cwd=project, capture_output=True, text=True)
+                self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
+                (project / ".gitignore").write_bytes(b".env.local\r\n")
+                bad = subprocess.run(cmd, cwd=project, capture_output=True, text=True)
+                self.assertNotEqual(bad.returncode, 0)
+                self.assertIn("standalone .env entry", bad.stdout)
+
+    def test_crlf_ignore_policy_remains_strict_and_idempotent(self) -> None:
+        auditor = ROOT / "skills/security-secret-audit/scripts/audit-secrets.sh"
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            subprocess.run(["git", "init", "--quiet"], cwd=project, check=True)
+            ignore = project / ".gitignore"
+            original = (ROOT / ".gitignore").read_text(encoding="utf-8").replace("\n", "\r\n").encode()
+            ignore.write_bytes(original)
+            cmd = ["bash", str(auditor), "--project"]
+            subprocess.run([*cmd, "--strict"], cwd=project, capture_output=True, check=True)
+            subprocess.run([*cmd, "--fix"], cwd=project, capture_output=True, check=True)
+            self.assertEqual(ignore.read_bytes(), original)
+            ignore.write_bytes(original.replace(b"*.pfx\r\n", b"") + b"personal/\r\n")
+            bad = subprocess.run([*cmd, "--strict"], cwd=project, capture_output=True, text=True)
+            self.assertEqual(bad.returncode, 2)
+            self.assertIn("incomplete-local-credential-ignore-block", bad.stdout)
+            subprocess.run([*cmd, "--fix"], cwd=project, capture_output=True, check=True)
+            self.assertEqual(ignore.read_bytes().count(b"# security-secret-audit: local credentials"), 1)
+            self.assertIn(b"personal/", ignore.read_bytes())
+            subprocess.run([*cmd, "--strict"], cwd=project, capture_output=True, check=True)
 
     def test_project_only_options_require_project_mode(self) -> None:
         auditor = ROOT / "skills/security-secret-audit/scripts/audit-secrets.sh"

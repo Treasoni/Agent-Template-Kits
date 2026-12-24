@@ -225,15 +225,20 @@ audit_sensitive_file_policy() {
   done < <(git ls-files -z)
 }
 
+has_ignore_line() {
+  # Check complete lines for LF and CRLF without changing personal ignore rules.
+  grep -Fqx -e "$1" -e "$1"$'\r' .gitignore
+}
+
 audit_ignore_policy() {
   local pattern
 
-  if [ ! -f .gitignore ] || ! grep -Fqx "$IGNORE_BEGIN" .gitignore || ! grep -Fqx "$IGNORE_END" .gitignore; then
+  if [ ! -f .gitignore ] || ! has_ignore_line "$IGNORE_BEGIN" || ! has_ignore_line "$IGNORE_END"; then
     record_policy_finding '.gitignore' 'missing-local-credential-ignore-block'
     return
   fi
   while IFS= read -r pattern; do
-    if ! grep -Fqx "$pattern" .gitignore; then
+    if ! has_ignore_line "$pattern"; then
       record_policy_finding '.gitignore' 'incomplete-local-credential-ignore-block'
       return
     fi
@@ -274,7 +279,7 @@ apply_safe_ignore_fix() {
   local action='append-local-credential-ignore-block'
   local temporary
 
-  if [ -f .gitignore ] && grep -Fqx "$IGNORE_BEGIN" .gitignore && grep -Fqx "$IGNORE_END" .gitignore; then
+  if [ -f .gitignore ] && has_ignore_line "$IGNORE_BEGIN" && has_ignore_line "$IGNORE_END"; then
     if ignore_policy_is_current; then
       printf '%s\n' 'remediation-preview:.gitignore:0:local-credential-ignore-block-already-present'
       return 0
@@ -282,12 +287,13 @@ apply_safe_ignore_fix() {
     action='replace-local-credential-ignore-block'
     temporary="$(mktemp "${TMPDIR:-/tmp}/security-secret-audit-gitignore.XXXXXX")"
     awk -v begin="$IGNORE_BEGIN" -v end="$IGNORE_END" '
-      $0 == begin { managed = 1; next }
-      managed && $0 == end { managed = 0; next }
+      { line = $0; sub(/\r$/, "", line) }
+      line == begin { managed = 1; next }
+      managed && line == end { managed = 0; next }
       !managed { print }
     ' .gitignore > "$temporary"
     mv "$temporary" .gitignore
-  elif [ -f .gitignore ] && grep -Fqx "$IGNORE_BEGIN" .gitignore; then
+  elif [ -f .gitignore ] && has_ignore_line "$IGNORE_BEGIN"; then
     printf '%s\n' 'error: managed .gitignore block has no end marker' >&2
     FAILURES=1
     return 1

@@ -164,10 +164,10 @@ log "profile contracts"
 "$PYTHON_BIN" scripts/validate-profiles.py >/dev/null
 
 log "strict environment template"
-bash .codex/scripts/check-env-template.sh --strict >/dev/null
+bash .codex/scripts/check-env-template.sh --strict
 
 log "strict project security audit"
-bash skills/security-secret-audit/scripts/audit-secrets.sh --project --strict >/dev/null
+bash skills/security-secret-audit/scripts/audit-secrets.sh --project --strict
 
 log "regression tests"
 "$PYTHON_BIN" -m unittest discover -s tests -p 'test_*.py'

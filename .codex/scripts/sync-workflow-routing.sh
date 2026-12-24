@@ -119,7 +119,7 @@ yaml_value() {
   awk -v key="$key" '
     $0 ~ "^[[:space:]]*" key "[[:space:]]*:" {
       sub("^[[:space:]]*" key "[[:space:]]*:[[:space:]]*", "")
-      gsub(/^[\"\047]|[\"\047]$/, "")
+      gsub(/^["\047]|["\047]$/, "")
       print
       exit
     }

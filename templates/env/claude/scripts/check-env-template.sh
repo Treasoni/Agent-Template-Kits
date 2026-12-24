@@ -107,9 +107,10 @@ EOF
 
 # Shell scripts commonly use uppercase local variables. They are not part of
 # the project's environment contract merely because they appear in shell expansion.
+# Extract only source text so Windows drive letters and filenames cannot affect matches.
 # Treat names assigned in scanned files as implementation details; values that
 # are only read from the environment remain in the referenced-variable set.
-rg -n --hidden --no-heading \
+rg --hidden --no-filename --no-line-number \
   -g '!.git/**' \
   -g '!.agents/**' \
   -g '!.claude/**' \
@@ -132,7 +133,7 @@ rg -n --hidden --no-heading \
   -g '!templates/env/**' \
   '^[[:space:]]*(local[[:space:]]+)?[A-Z][A-Z0-9_]*[[:space:]]*=' \
   "$PROJECT_ROOT" \
-  | perl -ne 's/^[^:]*:\d+://; print "$1\n" if /^[[:space:]]*(?:local[[:space:]]+)?([A-Z][A-Z0-9_]*)[[:space:]]*=/;' \
+  | perl -ne 'print "$1\n" if /^[[:space:]]*(?:local[[:space:]]+)?([A-Z][A-Z0-9_]*)[[:space:]]*=/;' \
   | sort -u > "$assigned_vars_file" || true
 cat "$assigned_vars_file" >> "$ignored_vars_file"
 sort -u -o "$ignored_vars_file" "$ignored_vars_file"
@@ -159,7 +160,7 @@ extract_vars() {
   '
 }
 
-rg -n --hidden --no-heading \
+rg --hidden --no-filename --no-line-number \
   -g '!.git/**' \
   -g '!.agents/**' \
   -g '!.claude/**' \
@@ -236,7 +237,7 @@ if [ -s "$unused_vars_file" ]; then
 fi
 
 if [ -f "${PROJECT_ROOT}/.gitignore" ]; then
-  if ! grep -qxF ".env" "${PROJECT_ROOT}/.gitignore"; then
+  if ! grep -qxF -e ".env" -e $'.env\r' "${PROJECT_ROOT}/.gitignore"; then
     echo
     echo ".gitignore does not contain a standalone .env entry."
     status=1
