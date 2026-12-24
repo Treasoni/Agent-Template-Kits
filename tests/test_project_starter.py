@@ -458,3 +458,26 @@ class StarterTests(unittest.TestCase):
         status = self.project / "workspace/workflow-runs/release-v1.workflow.md"
         status.write_text(status.read_text("utf-8").replace("[P1]", "[P0]"), encoding="utf-8")
         self.assertIn("duplicate phase", self.agent("check", ok=False))
+
+    def test_git_tracked_settings_are_never_localized(self) -> None:
+        self.require_cli()
+        subprocess.run(["git", "init", "-q", str(self.base)], check=True)
+        names = [".claude/settings.json", ".codebuddy/settings.json", ".codex/hooks.json",
+                 ".claude/.rulesync-hooks-lock.json"]
+        for name in names:
+            self.write(name, "{}")
+        subprocess.run(["git", "add", "--", *names], cwd=self.project, check=True)
+        before = files(self.project)
+        for args in ((), ("--apply", "--yes")):
+            output = self.init("--with-codebuddy", *args, ok=False)
+            for name in names:
+                self.assertIn(name, output)
+            self.assertEqual(before, files(self.project))
+        subprocess.run(["git", "rm", "--cached", "-q", "--", *names], cwd=self.project, check=True)
+        (self.project / names[-1]).unlink()
+        self.init("--apply", "--yes", "--with-codebuddy")
+        subprocess.run(["git", "add", "-f", names[0]], cwd=self.project, check=True)
+        before = files(self.project)
+        for action in ("check", "preview", "sync"):
+            self.assertIn(names[0], self.agent(action, ok=False))
+        self.assertEqual(before, files(self.project))

@@ -29,6 +29,26 @@ INDEX = ".ai/guides/common/skill-invocation.md"
 ROUTES = ".ai/guides/workflow-routing.md"
 
 
+def protect_local_settings(root: Path, targets: list[str]) -> None:
+    """Ignore rules cannot protect files already in the Git index."""
+    if not root.is_dir() or not any((parent / ".git").exists() for parent in (root, *root.parents)):
+        return
+    paths = [LOCAL]
+    for target in targets:
+        directory = CLIENTS[target][1]
+        paths.extend((directory + "/.rulesync-hooks-lock.json",
+                      directory + ("/hooks.json" if target == "codexcli" else "/settings.json")))
+    try:
+        result = subprocess.run(["git", "--no-optional-locks", "ls-files", "-z", "--", *paths],
+                                cwd=root, capture_output=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        raise ValueError("Cannot inspect Git-tracked local settings. Check Git and repository access.") from None
+    tracked = result.stdout.decode("utf-8", errors="replace").strip("\0")
+    if tracked:
+        raise ValueError("[CONFLICT] Git tracks host-local files: " + ", ".join(tracked.split("\0"))
+                         + ". Back up private settings and move shared rules to .ai before untracking these files.")
+
+
 def load_sources(project: Project) -> None:
     for name in ("agent-sync.json", ".agent-sync/sync_agents.py"):
         if (project.root / name).exists():
@@ -300,6 +320,7 @@ def prepare(project: Project, tool: str, action: str, scripts: dict[str, Path]) 
     stage = project.stage
     source_files(stage)
     targets = configuration(stage)
+    protect_local_settings(project.root, targets)
     problems = workflows(stage)
     if problems:
         raise ValueError("\n".join(problems))

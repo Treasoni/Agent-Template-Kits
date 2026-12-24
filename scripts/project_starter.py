@@ -16,7 +16,7 @@ sys.path.insert(0, str(STARTER / "ai/scripts"))
 sys.path.insert(0, str(WORKFLOW / "scripts"))
 sys.path.append(str(ROOT / "skills/multi-agent-sync/scripts"))
 from project_files import Project, digest, encode, normalized
-from project_sync import CLIENTS, DIRECTORIES, INDEX, ROUTES, configuration, load_sources, prepare
+from project_sync import CLIENTS, DIRECTORIES, INDEX, ROUTES, configuration, load_sources, prepare, protect_local_settings
 from rulesync_tool import CURRENT, LOCK, LOCK_DATA, STATE, parse_lock, resolve
 import rulesync_updates
 
@@ -191,6 +191,7 @@ def install(target: Path, *, apply: bool, codebuddy: bool, offline: bool, update
             raise ValueError(f"Missing {STATE}")
         load_sources(project)
         state = seed(project, previous, codebuddy, follow_template=follow_template)
+        protect_local_settings(project.root, state["targets"])
         pin = parse_lock((project.stage / LOCK).read_bytes())["current"]
         version = pin["version"]
         installed = previous.get("rulesync_version")
