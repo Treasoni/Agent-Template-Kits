@@ -530,9 +530,11 @@ class RefactorRegressionTests(unittest.TestCase):
                 "quality_gate: pending",
                 "quality_gate: passed",
             )
-            state.write_text(text, encoding="utf-8")
-            run(RUN_BASH, script, str(state), "complete", "P2")
-            self.assertIn("current_status: complete", state.read_text(encoding="utf-8"))
+            # Simulate editing an LF run in a Windows editor on every runner.
+            state.write_text(text, encoding="utf-8", newline="\r\n")
+            completed = run(RUN_BASH, script, str(state), "complete", "P2", check=False)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertIn(b"current_status: complete\r\n", state.read_bytes())
 
     def test_workflow_updates_external_state_with_spaces_and_exception_rows(self) -> None:
         with tempfile.TemporaryDirectory(prefix="workflow state ") as directory:
@@ -558,6 +560,7 @@ class RefactorRegressionTests(unittest.TestCase):
             script = (RUN_BASH, "skills/workflow-todo-state/scripts/todo-state.sh", str(state))
             for phase in ("P0", "P1"):
                 run(*script, "start", phase)
+                self.assertIn(b"current_status: in_progress\r\n", state.read_bytes())
                 run(*script, "complete", phase)
             run(*script, "start", "P2")
             before = state.read_bytes()

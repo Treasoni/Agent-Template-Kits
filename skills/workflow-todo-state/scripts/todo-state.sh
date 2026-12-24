@@ -62,10 +62,11 @@ fi
 # A Windows editor can change the line endings of a previously valid run.
 # Normalize a scratch copy so a rejected transition leaves the original intact.
 original_state="$TODO_FILE"
-if grep -q $'\r$' "$original_state"; then
+# Git Bash grep may strip CR on text input. Inspect the original bytes instead.
+if perl -e 'binmode STDIN; while (<STDIN>) { exit 0 if /\r\n$/ } exit 1' < "$original_state"; then
   TODO_FILE="$(mktemp "$original_state.XXXXXX")"
   trap 'rm -f -- "$TODO_FILE"' EXIT
-  perl -pe 's/\r\n/\n/g' "$original_state" > "$TODO_FILE"
+  perl -pe 'BEGIN { binmode STDIN; binmode STDOUT } s/\r\n/\n/g' < "$original_state" > "$TODO_FILE"
 fi
 
 TODAY="$(date +%Y-%m-%d)"
@@ -143,7 +144,7 @@ set_recovery_state() {
 edit_state() {
   local tmp
   tmp="$(mktemp "${TODO_FILE}.XXXXXX")"
-  if perl -0pe "$1" < "$TODO_FILE" > "$tmp" && mv -- "$tmp" "$TODO_FILE"; then
+  if perl -0pe "BEGIN { binmode STDIN; binmode STDOUT } $1" < "$TODO_FILE" > "$tmp" && mv -- "$tmp" "$TODO_FILE"; then
     return 0
   fi
   rm -f -- "$tmp"
