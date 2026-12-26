@@ -132,6 +132,22 @@ Agent Template Kits 是一组**可移植、可安装**的 AI Agent 工程模板�
 - 支持依赖 ID 引用，但仅在被引用的 manifest 存在后才可添加
 - `manifest-registry.py init` 可创建初始 manifest 供后续细化
 
+### 2.9 前端界面设计
+
+`atk-frontend-design` 适用于个人博客与作品集、产品官网与宣传页、管理后台与仪表盘、SaaS 与工具类应用，以及已有项目改造。它优先沿用项目的品牌、组件和技术栈。
+
+| 任务 | 技能如何协助 |
+| --- | --- |
+| 只做规划 | 明确目标用户和主要操作，给出页面结构、视觉方向和验收要点 |
+| 开发界面 | 复用现有组件实现页面，检查窄屏布局、键盘操作，以及加载中、无数据和出错时的界面 |
+| 单独审查 | 按影响程度列出问题、依据和修复建议，注明未验证项 |
+
+只做规划或单独审查时，技能不会修改项目代码。可以直接描述任务。若客户端或模型没有自动选用技能，可以明确说“请用 `atk-frontend-design` 只审查订单列表，检查手机上能否清除筛选条件，以及没有结果时用户能做什么”。
+
+Rulesync 项目执行 `init` 或 `update` 时会获得 `.ai/skills/atk-frontend-design/`。模板仓库通过 `agent-sync.json` 同步这项技能，旧版组件安装器的选项保持不变。
+
+技能使用本地 Markdown 指南，无需额外下载插件或设计数据库。视觉设计参考 [Anthropic 的 frontend-design](https://github.com/anthropics/skills/tree/main/skills/frontend-design)，界面审查借鉴 [Impeccable](https://github.com/pbakaus/impeccable)。
+
 ---
 
 ## 3. 支持的 AI 编程助手
@@ -216,7 +232,7 @@ python3 scripts/install.py rulesync rollback --apply
 | 位置 | 使用方式 |
 | --- | --- |
 | `.ai/rules/00-project.md` | 共享入口。Rulesync 维护各端入口的标记区，手写内容放在标记外 |
-| `.ai/skills/` 和 `.ai/subagents/` | 维护技能与角色。初始技能包括 digest、maintain-learnings 和 prompt-cache-optimizer |
+| `.ai/skills/` 和 `.ai/subagents/` | 维护技能与角色。初始技能包括 atk-frontend-design、digest、maintain-learnings 和 prompt-cache-optimizer |
 | `.ai/hooks.jsonc` 和 `.ai/mcp.jsonc` | 配置会话开始提醒和共享服务。可按 `.ai/guides/sync.md` 启用 Codex 会话结束时的只读 Git 提醒 |
 | `.ai/workflows/` | development 管理完整功能，release 管理发版，shared-assets 用于共享配置变更 |
 | `.ai/verification.json` | 显式声明项目检查，初始列表为空 |

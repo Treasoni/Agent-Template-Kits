@@ -75,6 +75,12 @@ python3 .ai/agent.py workflow show development T-01
 
 安装器在临时目录内检查差异，冲突会列出路径并阻止写入。遇到问题请查阅[详细指南](docs/USER_GUIDE.html)。
 
+### 前端界面设计
+
+Rulesync 项目通过 `init` 或 `update` 获得内置技能 [atk-frontend-design](docs/USER_GUIDE.html#2-9-前端界面设计)。它优先沿用项目的设计规范和组件，支持只做规划、开发界面或单独审查。
+
+可以直接说“沿用现有组件改造订单列表，让手机用户也能筛选订单”。自动选用技能取决于客户端和模型，也可以在请求中明确指定 `atk-frontend-design`。
+
 ### 一条命令维护 Rulesync
 
 在模板仓库中按需选择一条。省略操作默认为 check，省略 --apply 只预览。

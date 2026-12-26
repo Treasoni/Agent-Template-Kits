@@ -70,7 +70,7 @@ def seed_files() -> dict[str, bytes]:
     add_tree(STARTER / "ai", ".ai")
     add_tree(STARTER / "docs", "docs")
     add_tree(ROOT / "templates/self-learning/learnings", ".learnings")
-    for skill in ("digest", "maintain-learnings", "prompt-cache-optimizer"):
+    for skill in ("atk-frontend-design", "digest", "maintain-learnings", "prompt-cache-optimizer"):
         dest = f".ai/skills/{skill}"
         add_tree(ROOT / "skills" / skill, dest)
         # Rulesync emits agents/openai.yaml for Codex from its native metadata.

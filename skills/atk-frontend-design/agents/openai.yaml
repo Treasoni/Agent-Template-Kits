@@ -1,0 +1,4 @@
+interface:
+  display_name: "ATK Frontend Design"
+  short_description: "Plan, build and review web interfaces in context"
+  default_prompt: "Use $atk-frontend-design to review this page against its main user task and existing visual language."

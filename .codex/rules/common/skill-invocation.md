@@ -1,12 +1,13 @@
 # Skill Invocation
 
 ## 技能列表
-<!-- skill-registry:managed ["digest","maintain-learnings","manifest-platform","multi-agent-sync","prompt-cache-optimizer","security-secret-audit","sync-skill-registry","workflow-todo-state"] -->
+<!-- skill-registry:managed ["atk-frontend-design","digest","maintain-learnings","manifest-platform","multi-agent-sync","prompt-cache-optimizer","security-secret-audit","sync-skill-registry","workflow-todo-state"] -->
 
 #### 未分类
 
 | 技能 | 触发场景 | 关键触发词 |
 |------|----------|-----------|
+| `atk-frontend-design` | Plan, build, refine or review web UI. Use for page layouts, visual direction | Plan, build, refine or review web UI |
 | `digest` | 自我学习阶段。回顾本次会话，记录真实发生的学习点和错误到 .learnings/； | 自我学习阶段 |
 | `maintain-learnings` | 维护 .learnings/ 经验库，把过多或反复出现的学习记录、错误日志、规则失效问题聚类诊断，追溯并修改对应 skill、模板、hook、校验脚本或项目规则； | 维护 .learnings/ 经验库，把过多或反复出现的学习记录、错误日志、规则… |
 | `manifest-platform` | Install, configure, migrate, and validate a portable manifest registry for ag… | Install, configure, migrate, and validat… |

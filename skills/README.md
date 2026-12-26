@@ -5,6 +5,7 @@ agent profile's `skills_dir`.
 
 | Skill | Purpose |
 | --- | --- |
+| `atk-frontend-design` | Plan, implement, or review web interfaces using the project's existing design system and components. |
 | `digest` | Record real task learnings and errors without inventing entries. |
 | `maintain-learnings` | Audit recurring learning failures, fix their source, and archive resolved records. |
 | `prompt-cache-optimizer` | Audit prompt-cache layout, telemetry, and regression fixtures. |

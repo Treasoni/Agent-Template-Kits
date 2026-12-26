@@ -187,6 +187,46 @@ class StarterTests(unittest.TestCase):
         self.agent("sync", ok=False)
         self.assertEqual((self.project / ".agents/skills/digest/SKILL.md").read_bytes(), b"local revision")
 
+    def test_frontend_design_install_and_upgrade_alongside_third_party_skill(self) -> None:
+        self.require_cli()
+        name = "atk-frontend-design"
+        source = self.project / ".ai/skills" / name
+        index = self.project / ".ai/guides/common/skill-invocation.md"
+        third_party = self.write(".agents/skills/frontend-design/SKILL.md", "Existing local skill\n")
+        self.init("--apply", "--yes", "--with-codebuddy")
+        self.assertTrue((source / "manifest.yaml").is_file())
+        self.assertIn(f"`{name}`", index.read_text(encoding="utf-8"))
+        guides = {path: content for path, content in files(ROOT / "skills" / name / "references").items()
+                  if Path(path).name != ".DS_Store"}
+        self.assertTrue(any(path.endswith(".md") and content.strip() for path, content in guides.items()))
+        self.assertEqual(files(source / "references"), guides)
+        clients = ((".agents", "AGENTS.md"), (".claude", "CLAUDE.md"), (".codebuddy", "CODEBUDDY.md"))
+        for folder, entry in clients:
+            skill = self.project / folder / "skills" / name
+            self.assertIn(name, (self.project / entry).read_text(encoding="utf-8"))
+            self.assertIn(name, (skill / "SKILL.md").read_text(encoding="utf-8"))
+            self.assertEqual(files(skill / "references"), guides)
+            self.assertEqual((skill / "agents/openai.yaml").is_file(), folder == ".agents")
+        self.assertEqual(third_party.read_bytes(), b"Existing local skill\n")
+        installed = files(self.project)
+
+        # Recreate an older installation where the template never owned this skill.
+        shutil.rmtree(source)
+        state = self.project / ".agent-template-kits/install-state.json"
+        data = json.loads(state.read_bytes())
+        data["managed_files"] = {path: value for path, value in data["managed_files"].items()
+                                 if not path.startswith(f".ai/skills/{name}/")}
+        state.write_text(json.dumps(data), encoding="utf-8")
+        self.cli("sync", "--offline", "--prune")
+        self.assertNotIn(f"`{name}`", index.read_text(encoding="utf-8"))
+        for folder, _ in clients:
+            self.assertFalse((self.project / folder / "skills" / name / "SKILL.md").exists())
+        self.execute(INSTALL, "update", "--target", str(self.project), "--apply", "--yes", "--offline")
+        self.assertEqual(files(self.project), installed)
+        self.agent("sync")
+        self.agent("check")
+        self.assertEqual(files(self.project), installed)
+
     def test_fresh_checkout_optional_hook_and_portable_update(self) -> None:
         self.require_cli()
         self.init("--apply", "--yes")

@@ -11,6 +11,7 @@ description: 项目协作、任务交接与公共配置入口
 - 开发前先读 `docs/ai/tasks.md` 和 `docs/ai/progress.md`，核对任务负责人、修改范围、当前阻塞与下一步。在 Git 仓库中查看工作区状态，保护他人的未提交修改。
 - 按需查阅 `docs/ai/overview.md`、`docs/ai/architecture.md`、`docs/ai/decisions.md` 和 `docs/ai/issues.md`。涉及历史问题时查阅 `.learnings/RULES.md`、`.learnings/ERRORS.md` 和近期学习记录。
 - 只读咨询无需登记。动手前新建或接手任务行，明确范围与状态。多人同改一处时先协调。未经授权不提交、推送或回滚他人的工作。
+- 规划、开发、调整或审查网页界面时，按需使用 `atk-frontend-design`，优先沿用项目设计规范。仅咨询或审查时只给方案或发现。纯后端和无界面变化的逻辑任务跳过。
 - 修改文件、执行项目命令或调用外部服务前，用原始请求匹配 `.ai/guides/workflow-routing.md`。小修复和文档调整轻量处理。新功能、复杂修改、跨模块重构走 development，用户明确要求发版时走 release。只读咨询不触发。
 - 命中阶段流程时先读定义和 `.ai/guides/development.md`，用 `python3 .ai/agent.py workflow open <流程> <任务编号>` 创建或恢复任务，逐阶段 start 和 complete。Windows 可用 py -3。交接前记录当前阶段。
 

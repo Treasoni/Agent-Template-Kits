@@ -1,0 +1,21 @@
+apiVersion: agent-platform/v1
+kind: Skill
+metadata:
+  name: atk-frontend-design
+  version: 0.1.0
+  description: "Plan, build and review responsive web interfaces in their project context."
+spec:
+  entrypoint: SKILL.md
+  capabilities:
+    - frontend.design
+    - frontend.implement
+    - frontend.review
+  permissions:
+    filesystem: write
+    network: none
+    subprocess: allow
+    git: none
+  dependsOn: []
+  lifecycle:
+    discoverable: true
+    deprecated: false

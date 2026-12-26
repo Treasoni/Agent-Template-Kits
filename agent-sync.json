@@ -6,6 +6,13 @@
   ],
   "assets": [
     {
+      "id": "skill:atk-frontend-design",
+      "scope": "skills",
+      "source": "skills/atk-frontend-design",
+      "destination": "atk-frontend-design",
+      "mode": "copy"
+    },
+    {
       "id": "skill:digest",
       "scope": "skills",
       "source": "skills/digest",
